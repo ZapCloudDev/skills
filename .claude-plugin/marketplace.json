@@ -1,0 +1,14 @@
+{
+  "name": "zapcloud",
+  "description": "Skills for building on ZapCloud (zapcloud.dev)",
+  "owner": {
+    "name": "ZapCloud"
+  },
+  "plugins": [
+    {
+      "name": "zapcloud",
+      "source": "./plugins/zapcloud",
+      "description": "Use ZapCloud's API: VMs, Kubernetes, managed PostgreSQL/Redis/OpenSearch, buckets, networking and email"
+    }
+  ]
+}
