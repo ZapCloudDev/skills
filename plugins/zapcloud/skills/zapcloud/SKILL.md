@@ -160,9 +160,13 @@ examples in `references/api.md` use curl and jq.
 ## Connecting to what you created
 
 - **SSH into a VM.** Log in as the image's `default_user` (`ubuntu`,
-  `debian`, ...), which `regions/<r>/images` returns:
-  `ssh -i <key> ubuntu@<public_ip>`.
-  - A VM without a public IP is reachable only from its private network. Jump
+  `debian`, `rocky`, `alpine`), which `regions/<r>/images` returns:
+  `ssh -i <key> ubuntu@<public_ip>`. Alpine has `doas`, not `sudo`.
+  - Every VM also gets a free public IPv6 address (the server's `ipv6`; live
+    and on by default in fsn1-de and bhs1-ca). Inbound IPv6 is closed until a
+    firewall rule allows it: add tcp 22 from `::/0`, then `ssh ubuntu@<ipv6>`,
+    even for a VM without a public IPv4.
+  - Without either, a VM is reachable only from its private network. Jump
     through one that has a public IP:
     `ssh -J ubuntu@<public_ip> ubuntu@<private_ip>`.
   - When a floating IP moves to another VM, SSH warns that the host

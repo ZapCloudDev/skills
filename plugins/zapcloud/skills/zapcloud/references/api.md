@@ -187,7 +187,7 @@ the console (section 7).
 | GET | `/public/catalog` | **No sign-in.** `{currency: "USD", families, regions: [{id, slug, display_name, rates: {vcpu_cents, ram_gb_cents, ssd_10gb_cents, ipv4_cents, managed_multiplier_pct}, sizes: [Size]}]}`: every Region's sizes and prices. A size costs vCPUs × `vcpu_cents` + RAM GB × `ram_gb_cents` + disk GB × `ssd_10gb_cents` / 10 (to the cent); a managed node the same for its size and storage × the engine's percent. Prices can change (from a stated time, for running resources too): read them, don't hard-code |
 | GET | `/public/openapi.json` | **No sign-in.** This API's OpenAPI 3 document as JSON, tenant endpoints only (no admin, browser sign-in or investor-form paths): generate a client from it, or let an agent read it. It is also listed in `https://zapcloud.dev/.well-known/api-catalog` |
 | GET | `/regions/{regionIdOrSlug}/bucket-tiers` | `[{id, name, max_bytes, max_objects, price_monthly_cents, currency}]`: a bucket's storage quota presets (`small` 50 GB, `standard` 250 GB, `large` 1 TB, `xlarge` 5 TB) |
-| GET | `/regions/{regionIdOrSlug}/images` | `Image{id, name, os_family, min_disk_gb, default_user}` (`default_user` is the SSH login, e.g. `ubuntu`): e.g. `ubuntu-26.04`, `ubuntu-24.04`, `debian-13`. Each Region offers its own subset; always list them |
+| GET | `/regions/{regionIdOrSlug}/images` | `Image{id, name, os_family, min_disk_gb, default_user}` (`default_user` is the SSH login, e.g. `ubuntu`). fsn1-de and bhs1-ca both offer `ubuntu-26.04` (Ubuntu 26.04 LTS), `ubuntu-24.04` (Ubuntu 24.04 LTS), `debian-13` (Debian 13), `rocky-9` (Rocky Linux 9) and `alpine-3.24` (Alpine Linux 3.24). A Region offers its own subset, and it changes: always list them |
 | GET | `/managed-services/flavors?engine=opensearch\|postgresql\|redis&region_id=…` | both required. `{items: [ManagedServiceFlavor{id, engine, name, node_size_id, vcpus, ram_mb, usable_ram_mb, storage_gb_per_node, storage, node_price_monthly_cents, currency, available, unavailable_reason?}], node_counts: [{count, name, description}], node_count_rescalable, cluster_mode?}`. Redis also has `cluster_mode: {shard_counts: [3,5,7,9], replicas_per_shard: [0,1], description, shards_rescalable}` (4.9). A managed instance is `node_count` nodes of one flavor, chosen independently, and costs `node_price_monthly_cents` × `node_count`. Flavors: `eco-cpu-2`, `-4`, `-8`, `-16` (local NVMe, the size's disk) and, for PostgreSQL and OpenSearch, `eco-cpu-8-ceph`, `eco-cpu-16-ceph` (replicated Ceph, only where the Region has it). `usable_ram_mb`: Redis's maxmemory (70%), OpenSearch's heap (50%), PostgreSQL's RAM less ~1 GB for the node's own services. Node counts: 1 or 3 (odd: failover needs a majority). `available` says whether that Region can run the flavor (priced there, the size in stock, Ceph) |
 
 The example IDs above are illustrative: always read the lists; they differ
@@ -242,15 +242,20 @@ Create body:
 - `private_ip`, `public_ip`, `network_id`;
 - `ipv6`: the server's free public IPv6 address (one per server, the same
   through a resize). Empty in a Region without IPv6 and for servers made
-  before their network had it. Inbound IPv6 is closed until a firewall rule
-  with an IPv6 `remote_cidr` (e.g. `::/0`) allows it; outbound works except
-  mail (port 25);
+  before their network had it. IPv6 is live and on by default in fsn1-de and
+  bhs1-ca: every new server there gets one, by DHCPv6, on every image.
+  Inbound IPv6 is closed until a firewall rule with an IPv6 `remote_cidr`
+  (e.g. `::/0`) allows it; outbound works except mail (port 25);
 - `vcpus`, `ram_mb`, `root_disk_gb`;
 - `labels`;
 - `created_at`.
 
-- SSH login user = the image's default user (`ubuntu` on Ubuntu, `debian` on
-  Debian, `rocky` on Rocky). The hostname is set to the server name.
+- SSH login user = the image's default user: `ubuntu` on Ubuntu, `debian` on
+  Debian, `rocky` on Rocky Linux, `alpine` on Alpine. The hostname is set to
+  the server name.
+- Alpine has `doas`, not `sudo`: `doas apk add curl`. It also has no curl or
+  bash until you add them (`apk add`), and runs OpenRC (`doas rc-service <name>
+  restart`), not systemd.
 - Your `user_data` runs *after* ZapCloud's own cloud-config (which sets the
   hostname and SSH keys, and turns SSH password login off: `ssh_pwauth: false`,
   which your own cloud-config can override). After both, ZapCloud's first-boot
