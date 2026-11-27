@@ -240,6 +240,11 @@ Create body:
 - `status`: `building | active | stopped | rebooting | error | deleting`;
 - `status_message`;
 - `private_ip`, `public_ip`, `network_id`;
+- `ipv6`: the server's free public IPv6 address (one per server, the same
+  through a resize). Empty in a Region without IPv6 and for servers made
+  before their network had it. Inbound IPv6 is closed until a firewall rule
+  with an IPv6 `remote_cidr` (e.g. `::/0`) allows it; outbound works except
+  mail (port 25);
 - `vcpus`, `ram_mb`, `root_disk_gb`;
 - `labels`;
 - `created_at`.
@@ -310,10 +315,12 @@ Region: where there is none (`fsn1-de` today), `POST …/volumes` answers
 
 - `protocol` is one of `tcp`, `udp`, `icmp` or `any`. Omit the ports for
   `icmp` and `any`.
+- `remote_cidr` is IPv4 or IPv6, and a rule covers that family only: to let
+  anyone in, add the rule twice, with `0.0.0.0/0` and with `::/0`.
 - **Rules apply to every server of the project in that Region.** That
   includes Kubernetes and managed-service nodes.
 - Inbound traffic is denied unless a rule allows it. The defaults allow
-  SSH (22) and ICMP. Kubernetes and managed services add the rules they
+  SSH (22) and ICMP over IPv4; IPv6 has no default rules. Kubernetes and managed services add the rules they
   need themselves.
 - Outbound traffic is allowed.
 
