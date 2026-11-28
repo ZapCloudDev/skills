@@ -727,7 +727,7 @@ How usage is billed:
 - **Object storage** is billed per GB stored (rounded up, measured hourly) at
   the Region's `object_storage_gb_micros` ($0.015 a GB a month), with no
   transfer or request fees; the bucket's tier is only its size cap.
-- **Email**: 3,000 recipients a month free per organization, then $0.10 per
+- **Email**: 3,000 recipients a month free per organization, then $0.05 per
   1,000 (`/public/catalog` `email`). Platform mail is free.
 - Free: IPv6, private networks, firewall rules, the container registry, a
   cluster's control plane, a running database's backups, and traffic.
