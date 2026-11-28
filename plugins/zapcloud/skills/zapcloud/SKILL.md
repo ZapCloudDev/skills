@@ -123,7 +123,7 @@ examples in `references/api.md` use curl and jq.
    `price_monthly_cents` in USD, and a managed instance costs its flavor's
    `node_price_monthly_cents` × its `node_count`. Billing is by the started
    hour (monthly / 720; 10 minutes is a full hour), so even a VM you delete
-   at once costs an hour. Buckets cost per GB stored ($0.015 a month), email
+   at once costs an hour. Buckets cost per GB stored ($0.0075 a month), email
    past 3,000 a month $0.05 per 1,000. Delete short-lived test VMs you create
    yourself as soon as you're done. A **409 "prepaid balance too low"** means the
    organization must top up (Billing, API guide 4.12): tell the user; never top up,
