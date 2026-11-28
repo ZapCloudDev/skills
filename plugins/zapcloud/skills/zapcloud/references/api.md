@@ -158,7 +158,7 @@ noted.
 | GET | `/projects/{projectId}` | `{id, organization_id, name, role, member_count, created_at}` |
 | GET | `/projects/{projectId}/activity?limit=100` | Audit log (who did what), newest first. Max 500. |
 | GET | `/projects/{projectId}/limits` | `{vcpus, ram_mb, disk_gb, bucket_gb}` the project may hold and `…_used` now (every VM counts, also Kubernetes and managed database nodes; disk = root disks + volumes; bucket storage = the buckets' tier quotas). A create or rescale over a limit is `409` naming it; ZapCloud support raises limits |
-| GET | `/projects/{projectId}/usage?resource_id=` | the usage ledger (nothing is charged yet): `[{resource_type, resource_id, resource_name, sku, quantity, unit_monthly_cents, currency, started_at, ended_at?}]`; a rescale ends one period and starts the next when the new size takes effect, a delete ends it |
+| GET | `/projects/{projectId}/usage?resource_id=` | the usage ledger (nothing is charged yet): `[{resource_type, resource_id, resource_name, sku, quantity, unit_monthly_cents, unit_monthly_micros?, currency, started_at, ended_at?}]`; a rescale ends one period and starts the next when the new size takes effect, a delete ends it. A bucket's `object-storage-gb` period is its GB stored (measured each minute, a new period at most hourly), priced in `unit_monthly_micros` (15000 = $0.015 a GB) |
 
 Account management. Rows marked **user** need a user: a console session or a
 key created without `project_id`; a project-scoped key gets `403` ("this
@@ -183,10 +183,10 @@ the console (section 7).
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/regions` | `Region{id, slug, display_name, status}` |
-| GET | `/regions/{regionIdOrSlug}/sizes` | `Size{id, name, vcpus, ram_mb, disk_gb, price_monthly_cents, currency, family, available}`: shared-vCPU families `eco-cpu-N` (2 GB RAM per vCPU), `eco-standard-N` (4 GB) and `eco-ram-N` (8 GB), where N is the vCPU count (e.g. `eco-cpu-2` = 2 vCPU / 4 GB / 20 GB disk), and, in some Regions (bhs1-ca), **dedicated CPU** `ded-cpu-N` (N = 2, 4, 8; 4 GB RAM per vCPU): each vCPU is a host thread of its own, whole cores, never shared with another VM (steady CPU-bound work); a dedicated vCPU is priced as 2 shared ones. `/public/catalog`'s `families[].cpu` is `shared` or `dedicated`. Prices are monthly in **USD**, computed from the Region's unit rates (a vCPU, a GB of RAM, 10 GB of SSD; see `/public/catalog`), billed per second at monthly / 730 an hour, capped at the monthly price. A public IPv4 (every floating IP, including a VM's own) is billed on top. `available: false` = sold out in that Region right now (creating one returns 409). Sizes differ per Region; always list them. |
-| GET | `/public/catalog` | **No sign-in.** `{currency: "USD", families, regions: [{id, slug, display_name, rates: {vcpu_cents, ram_gb_cents, ssd_10gb_cents, ipv4_cents, managed_multiplier_pct}, sizes: [Size]}]}`: every Region's sizes and prices. A size costs vCPUs × `vcpu_cents` + RAM GB × `ram_gb_cents` + disk GB × `ssd_10gb_cents` / 10 (to the cent); a managed node the same for its size and storage × the engine's percent. Prices can change (from a stated time, for running resources too): read them, don't hard-code |
+| GET | `/regions/{regionIdOrSlug}/sizes` | `Size{id, name, vcpus, ram_mb, disk_gb, price_monthly_cents, currency, family, available}`: shared-vCPU families `eco-cpu-N` (2 GB RAM per vCPU), `eco-standard-N` (4 GB) and `eco-ram-N` (8 GB), where N is the vCPU count (e.g. `eco-cpu-2` = 2 vCPU / 4 GB / 20 GB disk), and, in some Regions (bhs1-ca), **dedicated CPU** `ded-cpu-N` (N = 2, 4, 8; 4 GB RAM per vCPU): each vCPU is a host thread of its own, whole cores, never shared with another VM (steady CPU-bound work); a dedicated vCPU is priced as 2 shared ones. `/public/catalog`'s `families[].cpu` is `shared` or `dedicated`. Prices are monthly in **USD**, computed from the Region's unit rates (a vCPU, a GB of RAM, 10 GB of SSD; see `/public/catalog`), billed by the started hour: each hour (counted from the resource's start; 10 minutes is a full hour) costs the monthly price / 720 in microdollars, rounded down, and a resource never costs more than its monthly price in a month. A public IPv4 (every floating IP, including a VM's own) is billed on top. `available: false` = sold out in that Region right now (creating one returns 409). Sizes differ per Region; always list them. |
+| GET | `/public/catalog` | **No sign-in.** `{currency: "USD", families, regions: [{id, slug, display_name, rates: {vcpu_cents, ram_gb_cents, ssd_10gb_cents, ipv4_cents, object_storage_gb_micros, managed_multiplier_pct}, sizes: [Size]}], email: {free_per_month, cents_per_1000}}`: every Region's sizes and prices. A size costs vCPUs × `vcpu_cents` + RAM GB × `ram_gb_cents` + disk GB × `ssd_10gb_cents` / 10 (to the cent); a managed node the same for its size and storage × the engine's percent (150 = 1.5x). Object storage is `object_storage_gb_micros` per GB stored a month (15000 = $0.015), with no transfer or request fees; email is `free_per_month` recipients free per organization, then `cents_per_1000`. Prices can change (from a stated time, for running resources too): read them, don't hard-code |
 | GET | `/public/openapi.json` | **No sign-in.** This API's OpenAPI 3 document as JSON, tenant endpoints only (no admin, browser sign-in or investor-form paths): generate a client from it, or let an agent read it. It is also listed in `https://zapcloud.dev/.well-known/api-catalog` |
-| GET | `/regions/{regionIdOrSlug}/bucket-tiers` | `[{id, name, max_bytes, max_objects, price_monthly_cents, currency}]`: a bucket's storage quota presets (`small` 50 GB, `standard` 250 GB, `large` 1 TB, `xlarge` 5 TB) |
+| GET | `/regions/{regionIdOrSlug}/bucket-tiers` | `[{id, name, max_bytes, max_objects, price_monthly_cents, currency}]`: a bucket's size caps (`small` 50 GB, `standard` 250 GB, `large` 1 TB, `xlarge` 5 TB). `price_monthly_cents` is 0: storage is billed per GB stored, not by the cap |
 | GET | `/regions/{regionIdOrSlug}/images` | `Image{id, name, os_family, min_disk_gb, default_user}` (`default_user` is the SSH login, e.g. `ubuntu`). fsn1-de and bhs1-ca both offer `ubuntu-26.04` (Ubuntu 26.04 LTS), `ubuntu-24.04` (Ubuntu 24.04 LTS), `debian-13` (Debian 13), `rocky-9` (Rocky Linux 9) and `alpine-3.24` (Alpine Linux 3.24). A Region offers its own subset, and it changes: always list them |
 | GET | `/managed-services/flavors?engine=opensearch\|postgresql\|redis&region_id=…` | both required. `{items: [ManagedServiceFlavor{id, engine, name, node_size_id, vcpus, ram_mb, usable_ram_mb, storage_gb_per_node, storage, node_price_monthly_cents, currency, available, unavailable_reason?}], node_counts: [{count, name, description}], node_count_rescalable, cluster_mode?}`. Redis also has `cluster_mode: {shard_counts: [3,5,7,9], replicas_per_shard: [0,1], description, shards_rescalable}` (4.9). A managed instance is `node_count` nodes of one flavor, chosen independently, and costs `node_price_monthly_cents` × `node_count`. Flavors: `eco-cpu-2`, `-4`, `-8`, `-16` (local NVMe, the size's disk) and, for PostgreSQL and OpenSearch, `eco-cpu-8-ceph`, `eco-cpu-16-ceph` (replicated Ceph, only where the Region has it). `usable_ram_mb`: Redis's maxmemory (70%), OpenSearch's heap (50%), PostgreSQL's RAM less ~1 GB for the node's own services. Node counts: 1 or 3 (odd: failover needs a majority). `available` says whether that Region can run the flavor (priced there, the size in stock, Ceph) |
 
@@ -716,11 +716,27 @@ use these endpoints.
 | DELETE | `/organizations/{orgId}/billing/payment-methods/{id}` | 409 if it's Auto-Pay's only card |
 | POST | `/organizations/{orgId}/billing/promo-codes` | `{code}` (case-insensitive) → the account. A credit voucher adds to the wallet; a discount takes `percent` off usage until its date. Once per organization; 409 with why (expired, used up, already redeemed), 404 unknown |
 | GET | `/organizations/{orgId}/billing/transactions?limit=` | `{items: [{kind: topup\|autopay_charge\|bonus\|promo_credit\|usage\|adjustment, amount_cents (+ credit, - spent), tax_cents?, description, reference, created_at, updated_at}]}`, newest first; a month's `usage` row grows until the month ends |
-| GET | `/organizations/{orgId}/billing/usage?month=YYYY-MM` | `{lines: [{project_id, resource_type, resource_id, resource_name, sku, quantity, hours, gross_cents, discount_cents, net_cents, unit_monthly_cents}], gross_cents, discount_cents, net_cents, computed_at}` (default this month, to date) |
+| GET | `/organizations/{orgId}/billing/usage?month=YYYY-MM` | `{lines: [{project_id, resource_type, resource_id, resource_name, sku, quantity, hours, gross_cents, discount_cents, net_cents, unit_monthly_cents, unit_monthly_micros}], gross_cents, discount_cents, net_cents, computed_at}` (default this month, to date). `hours`: started hours billed; an `email` line (`quantity` = recipients, `hours` 0) bills those past the free allowance. Amounts are rounded down to the cent |
+
+How usage is billed:
+- **By the started hour.** Each hour of a resource, counted from its start,
+  costs its monthly price / 720 (in microdollars, rounded down: $8.00 a month
+  is $0.011111 an hour); a partial hour is a full one (10 minutes = 1 hour), a
+  resize inside an hour is not a second hour, and a resource never costs more
+  than its monthly price in a month.
+- **Object storage** is billed per GB stored (rounded up, measured hourly) at
+  the Region's `object_storage_gb_micros` ($0.015 a GB a month), with no
+  transfer or request fees; the bucket's tier is only its size cap.
+- **Email**: 3,000 recipients a month free per organization, then $0.10 per
+  1,000 (`/public/catalog` `email`). Platform mail is free.
+- Free: IPv6, private networks, firewall rules, the container registry, a
+  cluster's control plane, a running database's backups, and traffic.
+- Money is integer microdollars inside; balances and amounts are shown
+  rounded down to the cent ($9.988889 is $9.98).
 
 How money works:
 - **Prepaid** (the default): creating or growing anything (a VM, a volume, an
-  IPv4, a bucket tier, a managed instance, a cluster, a rescale) needs the
+  IPv4, a managed instance, a cluster, a rescale) needs the
   available balance to cover `min_balance_days` (7) of everything running
   plus the new resource, plus a hold for a managed database's backups kept
   7 days after its deletion. Otherwise **409** `"prepaid balance too low:
