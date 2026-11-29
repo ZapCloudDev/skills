@@ -408,6 +408,19 @@ What you get:
   `api_endpoint`.
 - **Credentials:** the kubeconfig is **cluster-admin**. Treat it like a root
   password (see §6).
+- **Certificates are renewed automatically.** k3s's certificates last a
+  year (its CAs 10 years). About 85 days before they expire, ZapCloud
+  restarts k3s on each node, one at a time, server first, between 04:00 and
+  06:00 UTC. While the server restarts, the API at `api_endpoint` doesn't
+  answer for about 10 seconds; your pods, Services and Ingress traffic keep
+  running (k3s restarts without stopping containers). Retry API calls that
+  fail with a connection error.
+- **A kubeconfig stops working after its certificate's lifetime.** Its
+  client certificate (`client-certificate-data`) is valid for a year from
+  when the cluster issued it. After a renewal, `GET …/kubeconfig` returns a
+  renewed one; a copy downloaded earlier keeps working until its own expiry
+  date and is then refused (`401 Unauthorized`). Fetch the kubeconfig again
+  instead of keeping a copy (§6).
 - **Built in:** k3s's defaults.
   - **Traefik** ingress controller and **ServiceLB**: a `LoadBalancer`
     Service is exposed on the nodes' IPs, so publicly on node 0's IP.
@@ -584,6 +597,16 @@ Create body:
     `next_window_at`, `steps` and `switchovers` (`[{from, to, seconds}]`).
   - **Your app:** connect through `pooler_endpoint` or retry failed
     transactions, and expect one short write gap per switchover.
+- **Certificate renewals (PostgreSQL):** the k3s inside your database
+  renews its certificates once a year, automatically. About 100 days before
+  they expire, ZapCloud schedules an upgrade with the target
+  `{"component": "k3s-restart", "to": "certificates"}` for your
+  maintenance window: no version changes, k3s restarts on each node. With 1
+  node the database keeps running and no write fails; with 3 nodes the
+  standbys restart first, then one switchover (writes fail for about 20
+  seconds: retry them), then the old primary. Start it earlier with
+  `{"now": true}`. Your endpoints, password and `ca_certificate` (valid
+  10 years) don't change.
 
 ### 4.10 Email (transactional, SES-style)
 
