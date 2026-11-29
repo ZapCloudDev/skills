@@ -310,6 +310,8 @@ Region: where there is none (`fsn1-de` today), `POST …/volumes` answers
 | POST | `…/floating-ips/{floatingIpId}/associate` | `{"server_id": "<id>"}`; `{}` to disassociate |
 | DELETE | `…/floating-ips/{floatingIpId}` | release |
 
+A floating IP with `used_by` set (e.g. `"managed postgresql orders"`, `"Kubernetes cluster web"`) is the address of one of your resources that Zap Cloud runs. Associating or releasing it answers `409`; it is released when that resource is deleted. Leave those alone: they are your database's or cluster's endpoint.
+
 **Firewall rules.** There is one firewall per project and Region.
 
 | Method | Path | Body |
