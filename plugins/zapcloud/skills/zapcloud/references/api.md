@@ -960,7 +960,7 @@ they are not replicated.
 B=$(curl -sf "${H[@]}" "$API/projects/$P/buckets" -d "{\"name\":\"zapride-uploads\",\"region_id\":\"$REGION\"}")
 BID=$(jq -r .id <<<"$B"); S3_BUCKET=$(jq -r .backend_name <<<"$B")
 curl -sf "${H[@]}" -X POST "$API/projects/$P/buckets/$BID/credentials"
-# → {"endpoint_url":"https://s3.fsn1-de.zapcloud.dev","access_key_id":"GK…","secret_access_key":"…","backend_name":"zc-…","region":"us-east-1"}  (store the secret now: shown once)
+# → {"bucket_id":"…","endpoint_url":"https://s3.fsn1-de.zapcloud.dev","access_key_id":"GK…","secret_access_key":"…"}  (store the secret now: shown once; sign with region us-east-1)
 ```
 
 App config (AWS SDK style):
@@ -992,15 +992,15 @@ the Region's object storage; give them a key of a bucket in the same Region,
 then snapshot and restore with OpenSearch's own API:
 
 ```bash
-B=$(curl -sf "${H[@]}" "$API/projects/$P/buckets" -d "{\"name\":\"search-snapshots\",\"region_id\":\"$REGION\"}" | jq -r .id)
-K=$(curl -sf "${H[@]}" -X POST "$API/projects/$P/buckets/$B/credentials")   # the secret is shown once
+B=$(curl -sf "${H[@]}" "$API/projects/$P/buckets" -d "{\"name\":\"search-snapshots\",\"region_id\":\"$REGION\"}")
+K=$(curl -sf "${H[@]}" -X POST "$API/projects/$P/buckets/$(jq -r .id <<<"$B")/credentials")   # the secret is shown once
 curl -sf "${H[@]}" -X PUT "$API/projects/$P/managed-services/$O/snapshot-credentials" \
   -d "$(jq -c '{access_key_id, secret_access_key}' <<<"$K")"
 wait_for "$API/projects/$P/managed-services/$O/snapshot-credentials" applied   # failed: see .message
 OS() { curl -sf --cacert opensearch-ca.pem -u "admin:$(jq -r .password <<<"$CR")" -H 'Content-Type: application/json' "$@"; }
 E=$(jq -r .endpoint <<<"$CR")
-# settings.bucket is the bucket's backend_name (from the credentials answer), not its short name
-OS -X PUT "$E/_snapshot/backups" -d "{\"type\":\"s3\",\"settings\":{\"bucket\":\"$(jq -r .backend_name <<<"$K")\",\"base_path\":\"search\"}}"
+# settings.bucket is the bucket's backend_name (from the bucket), not its short name
+OS -X PUT "$E/_snapshot/backups" -d "{\"type\":\"s3\",\"settings\":{\"bucket\":\"$(jq -r .backend_name <<<"$B")\",\"base_path\":\"search\"}}"
 OS -X PUT "$E/_snapshot/backups/nightly-1?wait_for_completion=true"
 OS -X POST "$E/_snapshot/backups/nightly-1/_restore" -d '{"indices":"products","rename_pattern":"(.+)","rename_replacement":"restored-$1"}'
 ```
