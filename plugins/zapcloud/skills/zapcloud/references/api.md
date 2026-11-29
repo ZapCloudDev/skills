@@ -434,6 +434,9 @@ One API for all three; `engine` picks which.
 | POST | `…/managed-services/{instanceId}/upgrade` | PostgreSQL: `{"targets": {"pgbouncer": "1.26.1"}}` (versions from `components[].available`) schedules an upgrade for the maintenance window; `{"now": true}` starts the scheduled one now → `202`; `409` while one runs or when not `ready` |
 | POST | `…/managed-services/{instanceId}/rescale` | `{"flavor_id"?: "eco-cpu-8", "node_count"?: 3, "shards"?: 5, "accept_no_backup"?: false}` (each omitted = unchanged; `shards` only for Redis Cluster Mode, whose `node_count` follows) → `202`; watch `rescale.state` (`running` → `done` / `failed`, with `detail`, `steps`, `switchovers`, `from_`/`to_flavor_id`, `from_`/`to_node_count`); `flavor_id` and `node_count` change when done. Nodes are resized in place one at a time: PostgreSQL after a fresh base backup, standbys first, a switchover, the old primary (a few seconds of failed writes; reconnect and retry); Redis primary last (a Sentinel failover); OpenSearch one node at a time. Memory and connection settings follow the new size. Only PostgreSQL changes its node count (1 ↔ 3, `node_count_rescalable`); Redis Cluster Mode changes `shards` instead (new shards' nodes join and hash slots move to them; fewer: the last shards' slots move away first, then their nodes go; no key is lost; `from_`/`to_shards` in `rescale`); both with a flavor at once is fine. `400`: an unknown flavor or a node count the engine doesn't run. `409`: less storage per node (disks never shrink), another storage type, another node count for Redis/OpenSearch, over limits or the Region's room, an upgrade pending, or Redis/OpenSearch without `accept_no_backup` (they have no backups) |
 | GET | `…/managed-services/{instanceId}/credentials` | `{endpoint, username, password, ca_certificate, database?, uri, read_only_uri?, pooler_uri?}`; `409` until `ready` |
+| PUT | `…/managed-services/{instanceId}/snapshot-credentials` | OpenSearch: `{"access_key_id": "GK…", "secret_access_key": "…"}` (a key of your bucket in the same Region, `POST …/buckets/{bucketId}/credentials`) → `202` `SnapshotCredentials{configured, access_key_id, endpoint_url, region, client, status, nodes_applied, nodes_total, message?, updated_at}`. Every node's keystore gets them as the repository-s3 client `default`, already pointed at `endpoint_url` (path-style); each node applies them within about a minute, no restart: `status` `pending` → `applied` (`failed` with `message`). Setting again replaces them. `409`: not OpenSearch, being deleted, or the Region has no object storage. Clusters created before 2026-11-29 have no agent for this: `pending` stays, with a `message` (create a new one). Snapshots: 5.4 |
+| GET | `…/managed-services/{instanceId}/snapshot-credentials` | the same, never the secret; `status: none` when not set |
+| DELETE | `…/managed-services/{instanceId}/snapshot-credentials` | `202`: every node drops them (`pending` → `none`) |
 | GET | `…/managed-services/{instanceId}/metrics?range=1h` | per engine, see 4.13 |
 | GET | `…/managed-services/{instanceId}/backups` | PostgreSQL: `{items: [{id, started_at, finished_at, size_bytes}], earliest_restore_time?, latest_restore_time?, retention_days}`; also for a deleted database until its `backups_expire_at`; `409` for other engines |
 | DELETE | `…/managed-services/{instanceId}` | `202` → `deleting` |
@@ -552,7 +555,8 @@ Create body:
   `{node, old_server_id, new_server_id, reason, state: replacing | cleaning |
   done, delete_attempts, last_error, started_at, joined_at, old_deleted_at}`.
   A standalone Redis's replacement starts empty.
-- **Not included yet:** backups for OpenSearch and Redis, major version
+- **Not included yet:** managed backups for OpenSearch (take your own
+  snapshots to your bucket: 5.4) and Redis, major version
   upgrades (restore into a new instance of the
   new major), a pooled read-only endpoint, read-only endpoints for Redis
   replicas, OpenSearch Dashboards; switching a Redis between replication and
@@ -982,6 +986,28 @@ curl --cacert opensearch-ca.pem -u "admin:$(jq -r .password <<<"$CR")" "$(jq -r 
 
 If your app runs in a ZapCloud Kubernetes cluster, set `allowed_cidr` to the
 cluster's public IP (node 0), because pods leave through the nodes.
+
+**Snapshots to your own bucket.** The nodes have `repository-s3`, pointed at
+the Region's object storage; give them a key of a bucket in the same Region,
+then snapshot and restore with OpenSearch's own API:
+
+```bash
+B=$(curl -sf "${H[@]}" "$API/projects/$P/buckets" -d "{\"name\":\"search-snapshots\",\"region_id\":\"$REGION\"}" | jq -r .id)
+K=$(curl -sf "${H[@]}" -X POST "$API/projects/$P/buckets/$B/credentials")   # the secret is shown once
+curl -sf "${H[@]}" -X PUT "$API/projects/$P/managed-services/$O/snapshot-credentials" \
+  -d "$(jq -c '{access_key_id, secret_access_key}' <<<"$K")"
+wait_for "$API/projects/$P/managed-services/$O/snapshot-credentials" applied   # failed: see .message
+OS() { curl -sf --cacert opensearch-ca.pem -u "admin:$(jq -r .password <<<"$CR")" -H 'Content-Type: application/json' "$@"; }
+E=$(jq -r .endpoint <<<"$CR")
+# settings.bucket is the bucket's backend_name (from the credentials answer), not its short name
+OS -X PUT "$E/_snapshot/backups" -d "{\"type\":\"s3\",\"settings\":{\"bucket\":\"$(jq -r .backend_name <<<"$K")\",\"base_path\":\"search\"}}"
+OS -X PUT "$E/_snapshot/backups/nightly-1?wait_for_completion=true"
+OS -X POST "$E/_snapshot/backups/nightly-1/_restore" -d '{"indices":"products","rename_pattern":"(.+)","rename_replacement":"restored-$1"}'
+```
+
+Snapshots are billed as object storage in your bucket. To rotate the key, mint
+a new pair and `PUT` again; `DELETE …/snapshot-credentials` removes it from
+every node. Clusters created before 2026-11-29 can't take keys this way.
 
 ### 5.5 Use Managed PostgreSQL
 
