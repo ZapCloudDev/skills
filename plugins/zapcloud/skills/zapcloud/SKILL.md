@@ -5,8 +5,9 @@ description: Work with ZapCloud (zapcloud.dev), a public cloud with VMs, Managed
 
 # ZapCloud
 
-ZapCloud is a public cloud sold in CAD. Everything lives in a **Region**
-(today `fsn1-de`, Falkenstein, Germany) and never moves between Regions. You
+ZapCloud is a public cloud priced in US dollars. Everything lives in a
+**Region** (today `bhs1-ca`, Beauharnois, Canada, and `fsn1-de`, Falkenstein,
+Germany) and never moves between Regions. You
 drive it with one REST API, `https://zapcloud.dev/api/v1`, and an API key.
 People use the console at the same address.
 
