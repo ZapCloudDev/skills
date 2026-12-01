@@ -219,6 +219,8 @@ not affect running servers.
 | POST | `…/servers/{serverId}/console` | browser console ticket → `{websocket_path, expires_at, protocol: "vnc"}`; open `wss://<host>` + `websocket_path` within a minute, in the same session (RFB for noVNC). Console-only: for automation use SSH. The server closes the WebSocket within about 25 s once the access that opened it ends (session signed out, API key revoked, permission removed) |
 | GET | `…/servers/{serverId}/console/ws?ticket=…` | the WebSocket itself (subprotocol `binary`, RFB 3.8 as Nova's console proxy speaks it), with the same credentials as the ticket's request; `409` for a stopped VM |
 
+A server with `used_by` set (e.g. `"managed postgresql orders"`, `"Kubernetes cluster web"`) is a node of one of your resources that Zap Cloud runs; it goes when that resource is deleted. Change it through that resource: deleting, starting, stopping or resizing it, attaching or detaching volumes, and putting a floating IP on it answer `409`. A Kubernetes cluster's node may still be rebooted, and its console and password reset used (for debugging); a managed database's node refuses those too.
+
 Create body:
 
 ```json
@@ -311,6 +313,8 @@ Region: where there is none (`fsn1-de` today), `POST …/volumes` answers
 | DELETE | `…/floating-ips/{floatingIpId}` | release |
 
 A floating IP with `used_by` set (e.g. `"managed postgresql orders"`, `"Kubernetes cluster web"`) is the address of one of your resources that Zap Cloud runs. Associating or releasing it answers `409`; it is released when that resource is deleted. Leave those alone: they are your database's or cluster's endpoint.
+
+Networks and firewall rules with `used_by` set are that resource's too: deleting them answers `409`, and creating a server on a managed database's network answers `409` (use a network of your own; a Kubernetes cluster's network takes your servers). You can still add firewall rules of your own beside them, for the same ports.
 
 **Firewall rules.** There is one firewall per project and Region.
 
