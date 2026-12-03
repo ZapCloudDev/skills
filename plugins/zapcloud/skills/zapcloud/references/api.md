@@ -688,11 +688,13 @@ Response (`202`):
   sends to it are skipped. That protects your domain's reputation. Remove an
   entry once the address is fixed.
 - **Daily limit:** recipients (not suppressed) per rolling 24 hours, counted
-  across all projects of the organization: 5,000 by default. At 90% the
+  across all projects of the organization: 5,000 by default, 100 until the
+  organization has made a payment. At 90% the
   organization's owners and admins get an email; ask ZapCloud support to
   raise it. Check it with `GET …/email/quota`.
 - **Errors:** `409` means the from domain isn't a verified domain of the
-  organization; `429` means the organization's daily limit is reached (retry
+  organization, or the organization is suspended (unpaid balance, failed or
+  disputed payment); `429` means the organization's daily limit is reached (retry
   once older messages pass 24 hours, or ask support for more); `400` means
   validation failed.
 - **Content** is sent as-is. There's no templating: `{{ }}` is literal text.
@@ -1217,7 +1219,8 @@ Add-Type -AssemblyName System.Security
 - No webhooks or events: poll for status (email delivery status included).
 - Email: no inbound mail, templates, attachments API, open/click tracking,
   dedicated IPs or per-message webhooks yet. The daily limit is per
-  organization (default 5,000 recipients per 24 hours; support raises it).
+  organization (default 5,000 recipients per 24 hours, 100 before its first
+  payment; support raises it).
 - Resources never move between Regions.
 
 ---
