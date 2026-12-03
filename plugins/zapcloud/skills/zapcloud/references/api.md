@@ -170,7 +170,7 @@ the console (section 7).
 | GET | `/organizations` | **user**; the user's organizations (a personal one comes with the account) |
 | POST | `/projects` | **user**; `{"name": "zapride", "organization_id"?: "…"}` (2–64 characters; default the personal organization; its owners and admins only) → `201`, you are its owner |
 | PATCH | `/projects/{projectId}` | **user**, admin; `{"name": "…"}` |
-| DELETE | `/projects/{projectId}` | **user**, owner → `204` |
+| DELETE | `/projects/{projectId}` | **user**, owner → `204`; `409` naming what is left while it still has servers, volumes, buckets, clusters, managed services, public IPv4 addresses, registries or email domains |
 | GET | `/projects/{projectId}/members` | `{items: [{user_id, email, display_name, role, via, created_at}]}`; `via` is `user` or `team:<name>` |
 | POST | `/projects/{projectId}/members` | **user**, admin; `{"email": "…", "role": "owner" \| "admin" \| "editor" \| "viewer"}` → `201`. The person must have signed in once (`404` otherwise); only owners grant `owner` |
 | DELETE | `/projects/{projectId}/members/{userId}` | **user**, admin → `204`; their open consoles close within about 25 s |
