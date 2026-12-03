@@ -72,7 +72,7 @@ deployments against production.
 | Async | Creating/deleting infrastructure returns `202 Accepted` with the resource in a transitional status (`building`, `creating`, `pending`, `deleting`). **Poll** `GET` on the resource until it reaches a final status. Suggested: every 5 s; VMs take ~1–2 min, Kubernetes and managed services ~5–15 min. |
 | Names | Most names are DNS labels: lowercase letters, digits, `-`, starting and ending alphanumeric. A bad server, network, cluster or managed-service name → `400 invalid_argument` whose message says exactly what's wrong (e.g. `name can't contain "_": use only lowercase letters, digits and hyphens`); a network can't be called `default`. Names are unique per project (per Region for servers, networks and buckets). A duplicate name → `409 already_exists`. Use this for idempotency: *list → find by name → create if missing*. |
 | Secrets in responses | API key secrets, bucket secret keys: shown **once** at creation. Kubeconfigs and managed-service credentials: re-fetchable at any time. |
-| Rate limits | None enforced today. Be polite anyway: at most one poll per resource every few seconds. |
+| Rate limits | 1,200 API requests per minute per caller (the user, or the key's owner). Past it: `429` with `code: rate_limited` and a `Retry-After` header (seconds): wait that long, then retry. Poll at most once per resource every few seconds. |
 
 ### Errors
 
