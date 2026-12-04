@@ -183,12 +183,12 @@ the console (section 7).
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/regions` | `Region{id, slug, display_name, status}` |
-| GET | `/regions/{regionIdOrSlug}/sizes` | `Size{id, name, vcpus, ram_mb, disk_gb, price_monthly_cents, currency, family, available}`: shared-vCPU families `eco-cpu-N` (2 GB RAM per vCPU), `eco-standard-N` (4 GB) and `eco-ram-N` (8 GB), where N is the vCPU count (e.g. `eco-cpu-2` = 2 vCPU / 4 GB / 20 GB disk), and, in some Regions (bhs1-ca), **dedicated CPU** `ded-cpu-N` (N = 2, 4, 8; 4 GB RAM per vCPU): each vCPU is a host thread of its own, whole cores, never shared with another VM (steady CPU-bound work); a dedicated vCPU is priced as `dedicated_vcpu_weight` shared ones (the Region's rates; 2 today). `/public/catalog`'s `families[].cpu` is `shared` or `dedicated`. Prices are monthly in **USD**, computed from the Region's unit rates (a vCPU, a GB of RAM, 10 GB of SSD; see `/public/catalog`), billed by the started hour: each hour (counted from the resource's start; 10 minutes is a full hour) costs the monthly price / 720 in microdollars, rounded down, and a resource never costs more than its monthly price in a month. A public IPv4 (every floating IP, including a VM's own) is billed on top. `available: false` = sold out in that Region right now (creating one returns 409). Sizes differ per Region; always list them. A size no longer sold is refused (400) with the size to use instead in the message; there is no alias, so update the name. |
+| GET | `/regions/{regionIdOrSlug}/sizes` | `Size{id, name, vcpus, ram_mb, disk_gb, price_monthly_cents, currency, family, available}`: shared-vCPU families `eco-cpu` (1 GB RAM per vCPU), `eco-standard` (2 GB) and `eco-ram` (4 GB), named `<family>-<vCPU>c<RAM>g` (e.g. `eco-cpu-4c4g` = 4 shared vCPU / 4 GB / 20 GB disk; 1 to 8 vCPU: **at most 8 shared vCPU per VM**), and, in some Regions (bhs1-ca), **dedicated CPU** `ded-cpu-N` (N = 2, 4; 4 GB RAM per vCPU): each vCPU is a host thread of its own, whole cores, never shared with another VM (steady CPU-bound work); a dedicated vCPU is priced as `dedicated_vcpu_weight` shared ones (the Region's rates; 4 today, so `ded-cpu-2` costs what it did). The old names (`eco-cpu-2`, `eco-standard-4`, ...) were retired on 2026-12-04 and are refused with their replacement in the message: same RAM and disk, twice the vCPU. `/public/catalog`'s `families[].cpu` is `shared` or `dedicated`. Prices are monthly in **USD**, computed from the Region's unit rates (a vCPU, a GB of RAM, 10 GB of SSD; see `/public/catalog`), billed by the started hour: each hour (counted from the resource's start; 10 minutes is a full hour) costs the monthly price / 720 in microdollars, rounded down, and a resource never costs more than its monthly price in a month. A public IPv4 (every floating IP, including a VM's own) is billed on top. `available: false` = sold out in that Region right now (creating one returns 409). Sizes differ per Region; always list them. A size no longer sold is refused (400) with the size to use instead in the message; there is no alias, so update the name. |
 | GET | `/public/catalog` | **No sign-in.** `{currency: "USD", families, regions: [{id, slug, display_name, rates: {vcpu_cents, ram_gb_cents, ssd_10gb_cents, ipv4_cents, object_storage_gb_micros, dedicated_vcpu_weight, managed_multiplier_pct}, sizes: [Size]}], email: {free_per_month, cents_per_1000}}`: every Region's sizes and prices. A size costs vCPUs × `vcpu_cents` (a dedicated vCPU counts as `dedicated_vcpu_weight` vCPUs) + RAM GB × `ram_gb_cents` + disk GB × `ssd_10gb_cents` / 10 (to the cent); a managed node the same for its size and storage × the engine's percent (150 = 1.5x). Object storage is `object_storage_gb_micros` per GB stored a month (7500 = $0.0075), with no transfer or request fees; email is `free_per_month` recipients free per organization, then `cents_per_1000`. Prices can change (from a stated time, for running resources too): read them, don't hard-code |
 | GET | `/public/openapi.json` | **No sign-in.** This API's OpenAPI 3 document as JSON, tenant endpoints only (no admin, browser sign-in or investor-form paths): generate a client from it, or let an agent read it. It is also listed in `https://zapcloud.dev/.well-known/api-catalog` |
 | GET | `/regions/{regionIdOrSlug}/bucket-tiers` | `[{id, name, max_bytes, max_objects, price_monthly_cents, currency}]`: a bucket's size caps (`small` 50 GB, `standard` 250 GB, `large` 1 TB, `xlarge` 5 TB). `price_monthly_cents` is 0: storage is billed per GB stored, not by the cap |
 | GET | `/regions/{regionIdOrSlug}/images` | `Image{id, name, os_family, min_disk_gb, default_user}` (`default_user` is the SSH login, e.g. `ubuntu`). fsn1-de and bhs1-ca both offer `ubuntu-26.04` (Ubuntu 26.04 LTS), `ubuntu-24.04` (Ubuntu 24.04 LTS), `debian-13` (Debian 13), `rocky-9` (Rocky Linux 9) and `alpine-3.24` (Alpine Linux 3.24). A Region offers its own subset, and it changes: always list them |
-| GET | `/managed-services/flavors?engine=opensearch\|postgresql\|redis&region_id=…` | both required. `{items: [ManagedServiceFlavor{id, engine, name, node_size_id, vcpus, ram_mb, usable_ram_mb, storage_gb_per_node, storage, node_price_monthly_cents, currency, available, unavailable_reason?}], node_counts: [{count, name, description}], node_count_rescalable, cluster_mode?}`. Redis also has `cluster_mode: {shard_counts: [3,5,7,9], replicas_per_shard: [0,1], description, shards_rescalable}` (4.9). A managed instance is `node_count` nodes of one flavor, chosen independently, and costs `node_price_monthly_cents` × `node_count`. Flavors: `eco-cpu-2`, `-4`, `-8`, `-16` (local NVMe, the size's disk) and, for PostgreSQL and OpenSearch, `eco-cpu-8-ceph`, `eco-cpu-16-ceph` (replicated Ceph, only where the Region has it). `usable_ram_mb`: Redis's maxmemory (70%), OpenSearch's heap (50%), PostgreSQL's RAM less ~1 GB for the node's own services. Node counts: 1 or 3 (odd: failover needs a majority). Only flavors sold in that Region are listed; `available` says whether it can run one now (the size in stock, Ceph). A flavor no longer sold is refused naming the one to use instead |
+| GET | `/managed-services/flavors?engine=opensearch\|postgresql\|redis&region_id=…` | both required. `{items: [ManagedServiceFlavor{id, engine, name, node_size_id, vcpus, ram_mb, usable_ram_mb, storage_gb_per_node, storage, node_price_monthly_cents, currency, available, unavailable_reason?}], node_counts: [{count, name, description}], node_count_rescalable, cluster_mode?}`. Redis also has `cluster_mode: {shard_counts: [3,5,7,9], replicas_per_shard: [0,1], description, shards_rescalable}` (4.9). A managed instance is `node_count` nodes of one flavor, chosen independently, and costs `node_price_monthly_cents` × `node_count`. Flavors: `eco-cpu-4c4g`, `eco-cpu-8c8g`, `eco-standard-8c16g`, `eco-ram-8c32g` (local NVMe, the size's disk) and, for PostgreSQL and OpenSearch, `eco-cpu-8-ceph`, `eco-cpu-16-ceph` (replicated Ceph, only where the Region has it). `usable_ram_mb`: Redis's maxmemory (70%), OpenSearch's heap (50%), PostgreSQL's RAM less ~1 GB for the node's own services. Node counts: 1 or 3 (odd: failover needs a majority). Only flavors sold in that Region are listed; `available` says whether it can run one now (the size in stock, Ceph). A flavor no longer sold is refused naming the one to use instead |
 
 The example IDs above are illustrative: always read the lists; they differ
 per Region.
@@ -212,7 +212,7 @@ not affect running servers.
 | POST | `…/servers` | see below → `202`, status `building` |
 | GET | `…/servers/{serverId}` | poll until `active` |
 | POST | `…/servers/{serverId}/actions` | `{"action": "start" \| "stop" \| "reboot" \| "hard_reboot"}` → `202` |
-| POST | `…/servers/{serverId}/resize` | `{"size_id": "eco-cpu-4"}` → `202`, `status: resizing` (with `resize_to_size_id`), the VM reboots once and keeps its disk, IPs and data, then `active` (or `stopped`). A size with a smaller disk is refused (disks never shrink), as is one over the project's limits or without room in the Region (`409` says which). Not for nodes of a managed database or Kubernetes cluster: rescale those |
+| POST | `…/servers/{serverId}/resize` | `{"size_id": "eco-cpu-8c8g"}` → `202`, `status: resizing` (with `resize_to_size_id`), the VM reboots once and keeps its disk, IPs and data, then `active` (or `stopped`). A size with a smaller disk is refused (disks never shrink), as is one over the project's limits or without room in the Region (`409` says which). Not for nodes of a managed database or Kubernetes cluster: rescale those |
 | DELETE | `…/servers/{serverId}` | `202`; disappears from lists when gone |
 | GET | `…/servers/{serverId}/metrics?range=1h` | CPU, memory, disk, network from the hypervisor (see 4.13) |
 | POST | `…/servers/{serverId}/password` | sets a new random password for the image's login user, for the **console only** → `{username, password}`, shown once (ZapCloud keeps no copy; call again for a new one). SSH stays key-only. `409` while stopped, and for VMs created before 2026-11-13 or whose guest agent isn't answering yet (it installs on first boot; use `sudo passwd` over SSH there) |
@@ -227,7 +227,7 @@ Create body:
 {
   "name": "web-1",                    // required, DNS label, ≤ 63 chars, unique per project+Region
   "region_id": "fsn1-de",             // required
-  "size_id": "eco-cpu-2",              // required, from /sizes
+  "size_id": "eco-cpu-2c2g",           // required, from /sizes
   "image_id": "ubuntu-26.04",         // required, from /images
   "ssh_key_ids": ["<sshKeyId>"],      // optional
   "network_id": "<networkId>",        // optional; default = the project's "default" network (10.0.0.0/24), created on first use
@@ -383,7 +383,7 @@ S3 client settings:
 | POST | `…/kubernetes-clusters` | see below → `202`, `pending` |
 | GET | `…/kubernetes-clusters/{clusterId}` | poll until `ready` (or `failed`, see `status_message`) |
 | GET | `…/kubernetes-clusters/{clusterId}/kubeconfig` | `{"kubeconfig": "<YAML>"}`; `409` until `ready` |
-| POST | `…/kubernetes-clusters/{clusterId}/scale` | `{"node_count"?: 5, "node_size_id"?: "eco-cpu-8", "delete_volumes"?: false}` → `202`, `status: updating` until `ready` again (the cluster keeps running; progress in `status_message` and each node's `status`/`size_id`). New nodes come at the new size; existing nodes are resized one at a time (cordoned, drained honoring PodDisruptionBudgets, resized in place, uncordoned; workers first, the server node last, whose API pauses for its reboot); removed nodes are the newest, drained first. `409` over the project's limits or the Region's room, for a smaller-disk size, or when a node to remove holds a PersistentVolume (node-local) unless `delete_volumes: true` |
+| POST | `…/kubernetes-clusters/{clusterId}/scale` | `{"node_count"?: 5, "node_size_id"?: "eco-standard-8c16g", "delete_volumes"?: false}` → `202`, `status: updating` until `ready` again (the cluster keeps running; progress in `status_message` and each node's `status`/`size_id`). New nodes come at the new size; existing nodes are resized one at a time (cordoned, drained honoring PodDisruptionBudgets, resized in place, uncordoned; workers first, the server node last, whose API pauses for its reboot); removed nodes are the newest, drained first. `409` over the project's limits or the Region's room, for a smaller-disk size, or when a node to remove holds a PersistentVolume (node-local) unless `delete_volumes: true` |
 | GET | `…/kubernetes-clusters/{clusterId}/metrics?range=1h` | nodes by readiness, pods by phase, and each node VM's CPU, memory, disk and network (see 4.13) |
 | DELETE | `…/kubernetes-clusters/{clusterId}` | `202` → `deleting`; removes its VMs, IP, firewall rules, network |
 
@@ -394,7 +394,7 @@ Create body:
   "name": "apps",             // required, DNS label ≤ 32 chars, unique per project
   "region_id": "fsn1-de",     // required
   "node_count": 3,            // required, 1–50 (node 0 = control plane + worker)
-  "node_size_id": "eco-cpu-4",// required, from /sizes
+  "node_size_id": "eco-cpu-8c8g",// required, from /sizes
   "version": "v1.33"          // optional k3s channel ("stable" if omitted)
 }
 ```
@@ -451,7 +451,7 @@ One API for all three; `engine` picks which.
 | GET | `…/managed-services/{instanceId}` | poll until `ready` |
 | PATCH | `…/managed-services/{instanceId}` | `{"replication_durability": "async" \| "preferred" \| "required"}`, PostgreSQL with standbys, `ready` only → `200`, `replication_state: applying` until applied (about a minute; no restart). PostgreSQL: `{"maintenance_window": {"day_of_week": 0-6, "start_hour": 0-23}}` (UTC, 0 = Sunday) or `{"maintenance_window": {"reset": true}}` |
 | POST | `…/managed-services/{instanceId}/upgrade` | PostgreSQL: `{"targets": {"pgbouncer": "1.26.1"}}` (versions from `components[].available`) schedules an upgrade for the maintenance window; `{"now": true}` starts the scheduled one now → `202`; `409` while one runs or when not `ready` |
-| POST | `…/managed-services/{instanceId}/rescale` | `{"flavor_id"?: "eco-cpu-8", "node_count"?: 3, "shards"?: 5, "accept_no_backup"?: false}` (each omitted = unchanged; `shards` only for Redis Cluster Mode, whose `node_count` follows) → `202`; watch `rescale.state` (`running` → `done` / `failed`, with `detail`, `steps`, `switchovers`, `from_`/`to_flavor_id`, `from_`/`to_node_count`); `flavor_id` and `node_count` change when done. Nodes are resized in place one at a time: PostgreSQL after a fresh base backup, standbys first, a switchover, the old primary (a few seconds of failed writes; reconnect and retry); Redis primary last (a Sentinel failover); OpenSearch one node at a time. Memory and connection settings follow the new size. Only PostgreSQL changes its node count (1 ↔ 3, `node_count_rescalable`); Redis Cluster Mode changes `shards` instead (new shards' nodes join and hash slots move to them; fewer: the last shards' slots move away first, then their nodes go; no key is lost; `from_`/`to_shards` in `rescale`); both with a flavor at once is fine. `400`: an unknown flavor or a node count the engine doesn't run. `409`: less storage per node (disks never shrink), another storage type, another node count for Redis/OpenSearch, over limits or the Region's room, an upgrade pending, or Redis/OpenSearch without `accept_no_backup` (they have no backups) |
+| POST | `…/managed-services/{instanceId}/rescale` | `{"flavor_id"?: "eco-cpu-8c8g", "node_count"?: 3, "shards"?: 5, "accept_no_backup"?: false}` (each omitted = unchanged; `shards` only for Redis Cluster Mode, whose `node_count` follows) → `202`; watch `rescale.state` (`running` → `done` / `failed`, with `detail`, `steps`, `switchovers`, `from_`/`to_flavor_id`, `from_`/`to_node_count`); `flavor_id` and `node_count` change when done. Nodes are resized in place one at a time: PostgreSQL after a fresh base backup, standbys first, a switchover, the old primary (a few seconds of failed writes; reconnect and retry); Redis primary last (a Sentinel failover); OpenSearch one node at a time. Memory and connection settings follow the new size. Only PostgreSQL changes its node count (1 ↔ 3, `node_count_rescalable`); Redis Cluster Mode changes `shards` instead (new shards' nodes join and hash slots move to them; fewer: the last shards' slots move away first, then their nodes go; no key is lost; `from_`/`to_shards` in `rescale`); both with a flavor at once is fine. `400`: an unknown flavor or a node count the engine doesn't run. `409`: less storage per node (disks never shrink), another storage type, another node count for Redis/OpenSearch, over limits or the Region's room, an upgrade pending, or Redis/OpenSearch without `accept_no_backup` (they have no backups) |
 | GET | `…/managed-services/{instanceId}/credentials` | `{endpoint, username, password, ca_certificate, database?, uri, read_only_uri?, pooler_uri?}`; `409` until `ready` |
 | PUT | `…/managed-services/{instanceId}/snapshot-credentials` | OpenSearch: `{"access_key_id": "GK…", "secret_access_key": "…"}` (a key of your bucket in the same Region, `POST …/buckets/{bucketId}/credentials`) → `202` `SnapshotCredentials{configured, access_key_id, endpoint_url, region, client, status, nodes_applied, nodes_total, message?, updated_at}`. Every node's keystore gets them as the repository-s3 client `default`, already pointed at `endpoint_url` (path-style); each node applies them within about a minute, no restart: `status` `pending` → `applied` (`failed` with `message`). Setting again replaces them. `409`: not OpenSearch, being deleted, or the Region has no object storage. Clusters created before 2026-11-29 have no agent for this: `pending` stays, with a `message` (create a new one). Snapshots: 5.4 |
 | GET | `…/managed-services/{instanceId}/snapshot-credentials` | the same, never the secret; `status: none` when not set |
@@ -467,7 +467,7 @@ Create body:
   "engine": "postgresql",          // required: opensearch | postgresql | redis
   "name": "orders",                // required, DNS label ≤ 32 chars, unique per project and engine
   "region_id": "fsn1-de",          // required
-  "flavor_id": "eco-cpu-8",        // required, one of the engine's flavors (GET /managed-services/flavors)
+  "flavor_id": "eco-cpu-8c8g",     // required, one of the engine's flavors (GET /managed-services/flavors)
   "node_count": 3,                 // 1 (standalone) or 3 (high availability); omit with Redis "mode": "cluster"
   "mode": "replication",           // Redis only: replication (default) or cluster (sharded: shards x replicas below)
   "shards": 3,                     // Redis Cluster Mode: 3, 5, 7 or 9 primaries
@@ -484,7 +484,7 @@ Create body:
 
 | | OpenSearch | PostgreSQL | Redis |
 |---|---|---|---|
-| Flavors | `eco-cpu-2`, `-4`, `-8`, `-16`, `eco-cpu-8-ceph`, `eco-cpu-16-ceph` | same | `eco-cpu-2`, `-4`, `-8`, `-16` |
+| Flavors | `eco-cpu-4c4g`, `eco-cpu-8c8g`, `eco-standard-8c16g`, `eco-ram-8c32g` (Ceph flavors only where the Region has Ceph) | same | `eco-cpu-4c4g`, `eco-cpu-8c8g`, `eco-standard-8c16g`, `eco-ram-8c32g` |
 | 1 node | single node, no redundancy | standalone, no standby (backups still work) | standalone, no replica |
 | 3 nodes | 3 data + cluster-manager nodes, replicas on other nodes | primary + 2 standbys (streaming, automatic failover, read-only endpoint) | primary + 2 replicas: **replication, not sharding**: each node holds a full copy, Sentinel fails over; memory for data is one node's |
 | Cluster Mode | - | - | `mode: cluster`: **sharded** Redis Cluster, `shards` × (1 + `replicas_per_shard`) nodes; memory for data = every primary's together (below) |
@@ -907,7 +907,7 @@ runcmd:
 EOF
 )
 S=$(curl -sf "${H[@]}" "$API/projects/$P/servers" -d "$(jq -n --arg r "$REGION" --arg sk "$SK" --arg ud "$USER_DATA" \
-  --arg img "$IMG" '{name:"api-1", region_id:$r, size_id:"eco-cpu-2", image_id:$img, ssh_key_ids:[$sk], user_data:$ud}')" | jq -r .id)
+  --arg img "$IMG" '{name:"api-1", region_id:$r, size_id:"eco-cpu-2c2g", image_id:$img, ssh_key_ids:[$sk], user_data:$ud}')" | jq -r .id)
 wait_for "$API/projects/$P/servers/$S" active
 
 # 3. Open port 80 (applies to all project servers in the Region; create once)
@@ -929,7 +929,7 @@ Flow: **ensure cluster → get kubeconfig → keep it secret → `kubectl apply`
 # 1. Ensure the cluster exists (find by name, create if missing)
 C=$(curl -sf "${H[@]}" "$API/projects/$P/kubernetes-clusters" | jq -r '.items[] | select(.name=="apps") | .id')
 [[ -n $C ]] || C=$(curl -sf "${H[@]}" "$API/projects/$P/kubernetes-clusters" \
-  -d "{\"name\":\"apps\",\"region_id\":\"$REGION\",\"node_count\":3,\"node_size_id\":\"eco-cpu-4\"}" | jq -r .id)
+  -d "{\"name\":\"apps\",\"region_id\":\"$REGION\",\"node_count\":3,\"node_size_id\":\"eco-cpu-8c8g\"}" | jq -r .id)
 wait_for "$API/projects/$P/kubernetes-clusters/$C" ready     # 5–15 min on first creation
 
 # 2. Fetch the kubeconfig into a private temp file, use it, delete it
@@ -1006,7 +1006,7 @@ credentials = the access key id and secret key above
 
 ```bash
 O=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
-  -d "{\"engine\":\"opensearch\",\"name\":\"search\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-4\",\"node_count\":1,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
+  -d "{\"engine\":\"opensearch\",\"name\":\"search\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8c8g\",\"node_count\":1,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
 wait_for "$API/projects/$P/managed-services/$O" ready
 CR=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services/$O/credentials")
 jq -r .ca_certificate <<<"$CR" > opensearch-ca.pem
@@ -1042,7 +1042,7 @@ every node. Clusters created before 2026-11-29 can't take keys this way.
 
 ```bash
 D=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
-  -d "{\"engine\":\"postgresql\",\"name\":\"orders\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8\",\"node_count\":3,\"version\":\"18\",\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
+  -d "{\"engine\":\"postgresql\",\"name\":\"orders\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-standard-8c16g\",\"node_count\":3,\"version\":\"18\",\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
 wait_for "$API/projects/$P/managed-services/$D" ready
 CR=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services/$D/credentials")
 jq -r .ca_certificate <<<"$CR" > orders-ca.pem
@@ -1066,7 +1066,7 @@ point the app at it once you've checked it:
 ```bash
 curl -sf "${H[@]}" "$API/projects/$P/managed-services/$D/backups" | jq '{earliest_restore_time, latest_restore_time}'
 R=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
-  -d "{\"engine\":\"postgresql\",\"name\":\"orders-restored\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8\",\"node_count\":3,\"restore_from\":{\"instance_id\":\"$D\",\"target_time\":\"2026-11-11T09:30:00Z\"}}" | jq -r .id)
+  -d "{\"engine\":\"postgresql\",\"name\":\"orders-restored\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-standard-8c16g\",\"node_count\":3,\"restore_from\":{\"instance_id\":\"$D\",\"target_time\":\"2026-11-11T09:30:00Z\"}}" | jq -r .id)
 wait_for "$API/projects/$P/managed-services/$R" ready   # minutes; longer for big databases
 ```
 
@@ -1077,7 +1077,7 @@ message. The restored database has its own credentials (`…/$R/credentials`).
 
 ```bash
 R=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
-  -d "{\"engine\":\"redis\",\"name\":\"cache\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-4\",\"node_count\":3,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
+  -d "{\"engine\":\"redis\",\"name\":\"cache\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8c8g\",\"node_count\":3,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
 wait_for "$API/projects/$P/managed-services/$R" ready
 CR=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services/$R/credentials")
 jq -r .ca_certificate <<<"$CR" > cache-ca.pem

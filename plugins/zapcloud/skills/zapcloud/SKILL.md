@@ -69,7 +69,7 @@ and cmd, and needs neither curl nor jq. What it does:
 ```bash
 zc=path/to/this/skill/scripts/zc.py
 python $zc GET projects/<p>/servers --find name=web-1 --field id    # find by name; prints "" if none
-python $zc POST projects/<p>/servers name=web-1 region_id=fsn1-de size_id=eco-cpu-2 \
+python $zc POST projects/<p>/servers name=web-1 region_id=fsn1-de size_id=eco-cpu-2c2g \
     image_id=ubuntu-26.04 ssh_key_ids[]=<key-id> assign_public_ip:=false
 python $zc wait projects/<p>/servers/<id> active                     # until active, or exit 1 on failed/error
 python $zc DELETE projects/<p>/servers/<id>
@@ -91,7 +91,7 @@ examples in `references/api.md` use curl and jq.
 ## Rules that keep you out of trouble
 
 1. **Look things up instead of assuming them.** Sizes, images and managed-service
-   flavors (and their prices) differ per Region and change over time. A size like `eco-cpu-2`
+   flavors (and their prices) differ per Region and change over time. A size like `eco-cpu-2c2g`
    exists in one Region and may not in another. An image like `ubuntu-24.04`
    may not be offered at all. List
    `regions/<r>/sizes`, `regions/<r>/images` and
