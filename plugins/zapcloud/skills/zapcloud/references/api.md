@@ -172,7 +172,7 @@ the console (section 7).
 | PATCH | `/projects/{projectId}` | **user**, admin; `{"name": "…"}` |
 | DELETE | `/projects/{projectId}` | **user**, owner → `204`; `409` naming what is left while it still has servers, volumes, buckets, clusters, managed services, public IPv4 addresses or registries (the organization's email domains stay) |
 | GET | `/projects/{projectId}/members` | `{items: [{user_id, email, display_name, role, via, created_at}]}`; `via` is `user` or `team:<name>` |
-| POST | `/projects/{projectId}/members` | **user**, admin; `{"email": "…", "role": "owner" \| "admin" \| "editor" \| "viewer"}` → `201`. The person must have signed in once (`404` otherwise) with a confirmed email address (`409` otherwise: they confirm it and sign in once more); only owners grant `owner` |
+| POST | `/projects/{projectId}/members` | **user**, admin; `{"email": "…", "role": "owner" \| "admin" \| "editor" \| "viewer"}` → `201`. The person must have signed in once (`404` otherwise) with a confirmed email address (`409` otherwise: they confirm it with a password reset and sign in again); only owners grant `owner` |
 | DELETE | `/projects/{projectId}/members/{userId}` | **user**, admin → `204`; their open consoles close within about 25 s |
 | GET | `/api-keys` | **user**; the user's keys (prefix, name, project, `scope`, expiry; never the secret) |
 | POST | `/api-keys` | **user**; `{"name": "ci", "project_id"?: "…", "scope"?: "full" \| "email_send", "expires_at"?: "…"}` → `201` with `secret` (`zc_…`), **shown once**. With `project_id` the key reaches that project only (recommended); `email_send` (needs `project_id`) can only send email (§2) |
