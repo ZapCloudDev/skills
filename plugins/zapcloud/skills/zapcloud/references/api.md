@@ -357,6 +357,31 @@ Networks and firewall rules with `used_by` set are that resource's too: deleting
   need themselves.
 - Outbound traffic is allowed.
 
+**Load balancers.** TCP load balancers in front of your servers: one public
+IPv4 for the lot, so the members need none.
+
+| Method | Path | Body / notes |
+|---|---|---|
+| GET | `…/load-balancers` | yours, and those a managed database or cluster uses (`used_by`; changed through that only) |
+| POST | `…/load-balancers` | `{"name": "web", "region_id": "bhs1-ca", "ports": [80, 443], "member_server_ids": ["<id>", "<id>"]}` → `202`, `status: creating`. Optional: `network_id` (default: the default network), `public_ip` (default `true`), `allowed_cidr` (default `0.0.0.0/0`) |
+| GET | `…/load-balancers/{loadBalancerId}` | poll until `status: active` and `public_ip` is set (the address goes on once Octavia has made every member, usually within a minute); `members`: each member on each port, `online` / `offline` / `pending` |
+| PATCH | `…/load-balancers/{loadBalancerId}` | `{"member_server_ids": [...]}` and/or `{"ports": [...]}` (each the new full list); the address and public IPv4 stay |
+| DELETE | `…/load-balancers/{loadBalancerId}` | `202`; its public IPv4 and firewall rules go with it, the member servers stay |
+
+- TCP only: each port goes to the **same port** on every member. No TLS
+  termination: terminate TLS on your servers (e.g. Caddy or nginx there).
+- Health check: a TCP connect to each member's port every 5 s; a member is
+  taken out after 2 misses and put back when it answers. `status: degraded`
+  while a member is out on some port.
+- It opens its ports in the project's firewall to `allowed_cidr` and to its
+  network (the health checks come from there). Those rules show
+  `used_by: "load balancer <name>"`; they, and its public IPv4, can't be
+  deleted on their own (`409`): they go with it. As every rule, they apply to
+  every server of the project in the Region.
+- Members are servers of yours on its network; a deleted server leaves its
+  members by itself. Billed per month (`load-balancer` on the price list)
+  plus its public IPv4.
+
 ### 4.7 Buckets (S3-compatible object storage)
 
 | Method | Path | Body / notes |
@@ -1213,8 +1238,8 @@ Add-Type -AssemblyName System.Security
 
 ## 8. Limits and not-yet-supported (v1)
 
-- No cloud load balancer for your own servers (use Traefik/ServiceLB or a
-  floating IP), and no autoscaling. Managed databases get one automatically.
+- Load balancers are TCP only (no TLS termination or HTTP routing; use
+  Traefik on Kubernetes for that), and there is no autoscaling.
 - Container registry: no garbage collection (deleted images keep their
   storage), public images, scanning or replication yet.
 - Kubernetes: no version upgrades after creation (node count and size
