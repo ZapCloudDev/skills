@@ -218,6 +218,12 @@ not affect running servers.
 | POST | `…/servers/{serverId}/password` | sets a new random password for the image's login user, for the **console only** → `{username, password}`, shown once (ZapCloud keeps no copy; call again for a new one). SSH stays key-only. `409` while stopped, and for VMs created before 2026-11-13 or whose guest agent isn't answering yet (it installs on first boot; use `sudo passwd` over SSH there) |
 | POST | `…/servers/{serverId}/console` | browser console ticket → `{websocket_path, expires_at, protocol: "vnc"}`; open `wss://<host>` + `websocket_path` within a minute, in the same session (RFB for noVNC). Console-only: for automation use SSH. The server closes the WebSocket within about 25 s once the access that opened it ends (session signed out, API key revoked, permission removed) |
 | GET | `…/servers/{serverId}/console/ws?ticket=…` | the WebSocket itself (subprotocol `binary`, RFB 3.8 as Nova's console proxy speaks it), with the same credentials as the ticket's request; `409` for a stopped VM |
+| POST | `…/servers/{serverId}/snapshots` | `{"name": "before-upgrade"}` (optional; default `<server>-<UTC date and time>`) → `202` a `Snapshot`, `status: creating` for a few minutes, then `available`. An image of the VM's whole disk, taken while it runs (filesystems frozen for a moment through the guest agent) or stopped. One at a time per VM (`409`); 50 per project. Kept until you delete it, also after the VM is deleted; billed per GB stored (`snapshot-gb` on the price list) |
+| POST | `…/servers/{serverId}/restore` | `{"snapshot_id": "<id>"}` → `202`, `status: building`, then as it was (`active`, or `stopped`): the VM's disk is **replaced** by the snapshot's (everything since is lost); its name, size, addresses and firewall stay. The snapshot must be in the VM's project and Region, and its `min_disk_gb` fit the VM's disk |
+| PUT | `…/servers/{serverId}/backups` | `{"enabled": true}` → `200` the `Server` (`backups: true`): a backup every day (outside 03:00-04:30 and 07:45-11:30 UTC), the last 7 kept, for 20% of the size's price. `{"enabled": false}`, or deleting the VM: its backups are kept 7 more days (`expires_at`), billed per GB, then deleted |
+| GET | `…/snapshots?server_id=…&region_id=…` | the project's snapshots and backups (filters optional), newest first; also those of VMs since deleted |
+| GET | `…/snapshots/{snapshotId}` | one `Snapshot`; poll until `available` |
+| DELETE | `…/snapshots/{snapshotId}` | `204`; deleted for good. `409` while it is still `creating` |
 
 A server with `used_by` set (e.g. `"managed postgresql orders"`, `"Kubernetes cluster web"`) is a node of one of your resources that Zap Cloud runs; it goes when that resource is deleted. Change it through that resource: deleting, starting, stopping or resizing it, attaching or detaching volumes, and putting a floating IP on it answer `409`. A Kubernetes cluster's node may still be rebooted, and its console and password reset used (for debugging); a managed database's node refuses those too.
 
@@ -228,7 +234,10 @@ Create body:
   "name": "web-1",                    // required, DNS label, ≤ 63 chars, unique per project+Region
   "region_id": "fsn1-de",             // required
   "size_id": "eco-cpu-2c2g",           // required, from /sizes
-  "image_id": "ubuntu-26.04",         // required, from /images
+  "image_id": "ubuntu-26.04",         // required unless snapshot_id, from /images
+  "snapshot_id": "<snapshotId>",      // instead of image_id: the VM starts from this snapshot or backup (same Region;
+                                      //   the size's disk_gb must be at least its min_disk_gb); new name, addresses, SSH host keys
+  "backups": true,                    // optional, default false: daily backups, +20% of the size's price
   "ssh_key_ids": ["<sshKeyId>"],      // optional
   "network_id": "<networkId>",        // optional; default = the project's "default" network (10.0.0.0/24), created on first use
   "assign_public_ip": true,           // optional, default true
@@ -250,7 +259,20 @@ Create body:
   (e.g. `::/0`) allows it; outbound works except mail (port 25);
 - `vcpus`, `ram_mb`, `root_disk_gb`;
 - `labels`;
+- `backups`: daily backups are on (absent = off);
 - `created_at`.
+
+`Snapshot` fields: `id`, `name`, `kind` (`snapshot`: yours, kept until
+deleted; `backup`: daily, rotated), `server_id`, `server_name` (the VM it was
+taken of; it may since be deleted), `region_id`, `image_id` (the catalog image
+that VM came from), `min_disk_gb`, `size_bytes` (as stored), `status`
+(`creating | available | error`), `status_message`, `created_at`, `expires_at`
+(when a kept backup goes). Snapshots stay in their Region. In `fsn1-de` (one
+server) they are kept on that server; in `bhs1-ca` on a storage server apart
+from the VMs. They are not the managed databases' backups (4.9): those have
+their own endpoints and price. A stopped VM is billed in full; to stop paying
+for one you keep, snapshot it and delete it, and make it again from the
+snapshot later.
 
 - SSH login user = the image's default user: `ubuntu` on Ubuntu, `debian` on
   Debian, `rocky` on Rocky Linux, `alpine` on Alpine. The hostname is set to
@@ -1212,8 +1234,9 @@ Add-Type -AssemblyName System.Security
 - Object storage: HTTPS where the Region has a TLS name
   (`https://s3.fsn1-de.zapcloud.dev`, path-style), else plain HTTP; use the
   bucket's `endpoint_url`. Presigned uploads are one PUT (5 GiB at most).
-- No server resize, snapshots or quotas API. One public IPv4 per server, and
-  few per Region (`fsn1-de` has 4 in all): a full pool answers `429`.
+- No quotas API. One public IPv4 per server, and few per Region (`fsn1-de`
+  has 4 in all): a full pool answers `429`. Snapshots are whole-disk images
+  (not incremental), 50 per project; no snapshots of volumes.
 - VM console: VNC only (no text console yet), a US keyboard layout for Paste
   text; VMs created before 2026-11-13 can't use Reset password.
 - No webhooks or events: poll for status (email delivery status included).
