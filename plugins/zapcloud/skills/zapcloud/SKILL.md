@@ -114,12 +114,14 @@ examples in `references/api.md` use curl and jq.
    Report it rather than retrying in a loop.
 
 4. **Ask before you spend money or destroy something.** Clusters, managed
-   databases, volumes and floating IPs cost money every hour and use capacity
-   that is limited (public IPv4 above all). Deleting is permanent for
-   everything except PostgreSQL: there are no snapshots of VMs, volumes,
-   buckets, clusters, Redis or OpenSearch. A deleted PostgreSQL database can
-   be restored for 7 days (`include_deleted=true`, `restore_from`), but only
-   into a new database. Unless the user asked for that exact resource or
+   databases, volumes, floating IPs, load balancers, snapshots and daily
+   backups cost money every hour, and capacity is limited (public IPv4 above
+   all). Deleting is permanent unless there is a copy: a VM's snapshots stay
+   until you delete them and its daily backups for 7 days (both make a new
+   VM), and a deleted PostgreSQL database can be restored for 7 days
+   (`include_deleted=true`, `restore_from`) into a new database. Redis,
+   buckets, volumes and clusters have no copy; OpenSearch only the snapshots
+   you took to a bucket. Unless the user asked for that exact resource or
    deletion, confirm first, and say what it costs; sizes show
    `price_monthly_cents` in USD, and a managed instance costs its flavor's
    `node_price_monthly_cents` × its `node_count`. Billing is by the started

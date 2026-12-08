@@ -1244,8 +1244,8 @@ Add-Type -AssemblyName System.Security
   storage), public images, scanning or replication yet.
 - Kubernetes: no version upgrades after creation (node count and size
   change by rescale). Storage is node-local only.
-- OpenSearch: no snapshots or Dashboards; its node count is fixed (its
-  flavor can change).
+- OpenSearch: no automatic backups (take your own snapshots: 5.4) or
+  Dashboards; its node count is fixed (its flavor can change).
 - PostgreSQL / Redis: no major version upgrades in place; Redis keeps its
   node count (its flavor can change). Redis has
   no backups yet. PostgreSQL backups are kept 7 days in the same Region (not
