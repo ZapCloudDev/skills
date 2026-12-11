@@ -338,20 +338,31 @@ A floating IP with `used_by` set (e.g. `"managed postgresql orders"`, `"Kubernet
 
 Networks and firewall rules with `used_by` set are that resource's too: deleting them answers `409`, and creating a server on a managed database's network answers `409` (use a network of your own; a Kubernetes cluster's network takes your servers). You can still add firewall rules of your own beside them, for the same ports.
 
-**Firewall rules.** There is one firewall per project and Region.
+**Firewall rules.** A rule is either the Region's (every server of the project in that Region) or one server's (`server_id`).
 
 | Method | Path | Body |
 |---|---|---|
 | GET | `…/firewall-rules` | |
 | POST | `…/firewall-rules` | `{"region_id": "fsn1-de", "direction": "ingress", "protocol": "tcp", "port_from": 443, "port_to": 443, "remote_cidr": "0.0.0.0/0", "description": "HTTPS"}` |
 | DELETE | `…/firewall-rules/{ruleId}` | |
+| POST | `…/firewall-rules` (one server) | add `"server_id": "<id>"`: e.g. SSH from one address on that server only |
+| GET | `…/servers/{serverId}/firewall` | → `{"rules": [its own], "region_rules": [{"rule": {...}, "effect": "applies" \| "partly" \| "replaced", "replaced_by": [ids]}]}` |
 
 - `protocol` is one of `tcp`, `udp`, `icmp` or `any`. Omit the ports for
   `icmp` and `any`.
 - `remote_cidr` is IPv4 or IPv6, and a rule covers that family only: to let
   anyone in, add the rule twice, with `0.0.0.0/0` and with `::/0`.
-- **Rules apply to every server of the project in that Region.** That
-  includes Kubernetes and managed-service nodes.
+- **A Region rule (no `server_id`) applies to every server of the project
+  in that Region**, Kubernetes and managed-service nodes included.
+- **A server's own rules replace the Region rules for the same direction,
+  protocol and ports on that server**, over IPv4 and IPv6 alike; the Region
+  rules they don't touch still apply. A server rule for TCP 22 from
+  `203.0.113.7/32` leaves SSH open to that address only, on that server
+  only (the Region's `0.0.0.0/0` and `::/0` SSH rules no longer apply
+  there). A Region `any` rule is replaced only by a server `any` rule, and
+  rules with `used_by` are never replaced. Only your own servers take rules
+  of their own (a database's or cluster's node answers `409`). Deleting a
+  server deletes its rules.
 - Inbound traffic is denied unless a rule allows it. The defaults allow
   SSH (22) and ICMP over IPv4; IPv6 has no default rules. Kubernetes and managed services add the rules they
   need themselves.
@@ -1228,7 +1239,7 @@ Add-Type -AssemblyName System.Security
 | Create long-lived infrastructure (Kubernetes cluster, managed OpenSearch/PostgreSQL/Redis, buckets, floating IPs) | **By hand, or a one-off "provision" script a human runs.** It costs money and takes minutes. Don't create it on app startup or on every CI run. If you script it, use *find by name, create if missing* so re-runs are safe. |
 | Deploy/update containers (`kubectl apply`) | **Automate** (CI/CD), fetching the kubeconfig on each run. |
 | Create/delete short-lived VMs (jobs, test environments) | **Automate** freely. Always delete what you create, e.g. in a `finally` block. |
-| Firewall rules, DNS records, TLS setup (cert-manager / Cloudflare) | **By hand**, once per environment. Firewall rules affect every server in the Region. |
+| Firewall rules, DNS records, TLS setup (cert-manager / Cloudflare) | **By hand**, once per environment. A rule without `server_id` affects every server in the Region. |
 | Email sending domain + its DNS records | **By hand**, once per domain. |
 | Sending email | **Automate** (it's an API call per message). |
 | Delete clusters, managed services, buckets | **By hand only.** Deletion is irreversible and has no undo or snapshot. |
@@ -1254,8 +1265,9 @@ Add-Type -AssemblyName System.Security
   before a feature existed don't get it: before 2026-11-12 no load-balanced
   endpoint, backups, 5433 or 6432; before 2026-11-13 no disk usage or
   versions in their metrics and Settings.
-- Firewall rules are per project and Region, not per resource: a database's
-  `allowed_cidr` rule opens its ports on every server of the project there.
+- A database's or cluster's rules (`used_by`) are Region rules: a database's
+  `allowed_cidr` rule opens its ports on every server of the project there,
+  and a server's own rules don't replace it.
 - Object storage: HTTPS where the Region has a TLS name
   (`https://s3.fsn1-de.zapcloud.dev`, path-style), else plain HTTP; use the
   bucket's `endpoint_url`. Presigned uploads are one PUT (5 GiB at most).
@@ -1291,7 +1303,7 @@ GET    /api/v1/regions/{r}/images
 GET    /api/v1/managed-services/flavors?engine=opensearch|postgresql|redis&region_id={r}
 
 GET|POST          /api/v1/projects/{p}/ssh-keys                 DELETE …/{id}
-GET|POST          /api/v1/projects/{p}/servers                  GET|DELETE …/{id}   POST …/{id}/actions   POST …/{id}/password   POST …/{id}/console (+ GET …/console/ws)
+GET|POST          /api/v1/projects/{p}/servers                  GET|DELETE …/{id}   POST …/{id}/actions   POST …/{id}/password   POST …/{id}/console (+ GET …/console/ws)   GET …/{id}/firewall
 GET|POST          /api/v1/projects/{p}/volumes                  DELETE …/{id}       POST …/{id}/attach  POST …/{id}/detach
 GET|POST          /api/v1/projects/{p}/networks                 DELETE …/{id}
 GET|POST          /api/v1/projects/{p}/floating-ips             DELETE …/{id}       POST …/{id}/associate

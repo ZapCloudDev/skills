@@ -182,10 +182,12 @@ examples in `references/api.md` use curl and jq.
   for people, e.g. when SSH is broken: `POST servers/<id>/password` sets a
   password for the image's login user that works there only; SSH stays
   key-only. Automate over SSH, never through the console.
-- **Firewall.** There is one firewall per project and Region, and its rules
-  apply to every server there, Kubernetes and database nodes included.
-  Inbound traffic is denied except SSH (22) and ICMP, so add a rule for each
-  port you serve. Outbound traffic is open.
+- **Firewall.** A rule without `server_id` applies to every server of the
+  project in its Region, Kubernetes and database nodes included; a rule with
+  `server_id` applies to that server only and replaces the Region rules for
+  the same direction, protocol and ports there. Inbound traffic is denied
+  except SSH (22) and ICMP, so add a rule for each port you serve. Outbound
+  traffic is open.
 - **Kubernetes.** `GET kubernetes-clusters/<id>/kubeconfig` gives a
   cluster-admin kubeconfig. Write it to a `0600` temp file, use it with
   `kubectl --kubeconfig`, then delete it.
