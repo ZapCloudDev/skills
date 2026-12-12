@@ -2,7 +2,7 @@
 
 Agent skills for building on [ZapCloud](https://zapcloud.dev). The
 `zapcloud` skill teaches an agent the ZapCloud API and how to use it safely:
-VMs, Managed Kubernetes, managed PostgreSQL, Redis and OpenSearch, buckets,
+VMs, Managed Kubernetes, managed PostgreSQL, Redis, OpenSearch and Kafka, buckets,
 networking and transactional email. It also ships `zc.py`, a dependency-free
 API helper that behaves the same in every shell.
 

@@ -8,7 +8,7 @@
     {
       "name": "zapcloud",
       "source": "./plugins/zapcloud",
-      "description": "Use ZapCloud's API: VMs, Kubernetes, managed PostgreSQL/Redis/OpenSearch, buckets, networking and email"
+      "description": "Use ZapCloud's API: VMs, Kubernetes, managed PostgreSQL/Redis/OpenSearch/Kafka, buckets, networking and email"
     }
   ]
 }

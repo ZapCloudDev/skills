@@ -1,6 +1,6 @@
 ---
 name: zapcloud
-description: Work with ZapCloud (zapcloud.dev), a public cloud with VMs, Managed Kubernetes (k3s), managed PostgreSQL, Redis and OpenSearch, S3-compatible buckets, a private container registry, floating IPs, firewalls and transactional email, through its REST API. Use this skill whenever a task touches ZapCloud - creating, listing, connecting to or deleting any of those resources; writing scripts, CI jobs or app code that provision on ZapCloud, push images to its registry (cr.<region>.zapcloud.dev), or connect to its databases, buckets, clusters or email API; SSH, kubectl or psql access to something running there; or making sense of a ZapCloud API error or request_id - even when the user only says "our cloud", "zapcloud", "zapcloud.dev", or has a zc_ API key.
+description: Work with ZapCloud (zapcloud.dev), a public cloud with VMs, Managed Kubernetes (k3s), managed PostgreSQL, Redis, OpenSearch and Kafka, S3-compatible buckets, a private container registry, floating IPs, firewalls and transactional email, through its REST API. Use this skill whenever a task touches ZapCloud - creating, listing, connecting to or deleting any of those resources; writing scripts, CI jobs or app code that provision on ZapCloud, push images to its registry (cr.<region>.zapcloud.dev), or connect to its databases, buckets, clusters or email API; SSH, kubectl or psql access to something running there; or making sense of a ZapCloud API error or request_id - even when the user only says "our cloud", "zapcloud", "zapcloud.dev", or has a zc_ API key.
 ---
 
 # ZapCloud
@@ -119,7 +119,7 @@ examples in `references/api.md` use curl and jq.
    all). Deleting is permanent unless there is a copy: a VM's snapshots stay
    until you delete them and its daily backups for 7 days (both make a new
    VM), and a deleted PostgreSQL database can be restored for 7 days
-   (`include_deleted=true`, `restore_from`) into a new database. Redis,
+   (`include_deleted=true`, `restore_from`) into a new database. Redis, Kafka,
    buckets, volumes and clusters have no copy; OpenSearch only the snapshots
    you took to a bucket. Unless the user asked for that exact resource or
    deletion, confirm first, and say what it costs; sizes show
@@ -195,7 +195,7 @@ examples in `references/api.md` use curl and jq.
     `api_endpoint`.
   - Storage is `local-path`, a single node's disk, so keep important state in
     a managed database or a bucket instead.
-- **Managed PostgreSQL, Redis and OpenSearch.** Get the details from
+- **Managed PostgreSQL, Redis, OpenSearch and Kafka.** Get the details from
   `GET managed-services/<id>/credentials`: endpoint, username, password,
   `uri` and `ca_certificate`.
   - Always verify TLS against that CA.
@@ -251,7 +251,7 @@ examples in `references/api.md` use curl and jq.
 | Networks, floating IPs, firewall | §4.6 |
 | Buckets | §4.7, recipe §5.3 |
 | Kubernetes | §4.8, recipe §5.2 |
-| PostgreSQL / Redis / OpenSearch | §4.9, recipes §5.4–5.6 |
+| PostgreSQL / Redis / OpenSearch / Kafka | §4.9, recipes §5.4–5.6b |
 | Email | §4.10, recipe §5.7 |
 | Container registry, CI build and deploy | §4.11, recipe §5.8 |
 | Metrics of a VM, bucket, database or cluster | §4.12 |

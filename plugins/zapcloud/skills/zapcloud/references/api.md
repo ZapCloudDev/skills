@@ -3,7 +3,7 @@
 Everything a project needs to use ZapCloud programmatically: how to
 authenticate, which APIs exist, how they behave, and step-by-step recipes for
 the common jobs (run a VM, run containers on Managed Kubernetes, store files
-in S3, use Managed OpenSearch, PostgreSQL and Redis, send transactional
+in S3, use Managed OpenSearch, PostgreSQL, Redis and Kafka, send transactional
 email). It is the reference of the `zapcloud` skill and the only ZapCloud
 document you need. The newest copy is always at
 https://git.zapride.ca/zap-cloud/skills.
@@ -51,7 +51,7 @@ ZAPCLOUD_REGION=
 transition happens, but no real machine exists behind it:
 - IPs are fake (`203.0.113.x`).
 - The kubeconfig contains a mock token, so `kubectl` cannot connect.
-- Managed OpenSearch, PostgreSQL and Redis endpoints do not answer (their
+- Managed OpenSearch, PostgreSQL, Redis and Kafka endpoints do not answer (their
   credentials and connection URIs are real-looking but point nowhere).
 
 Use the dev stack to build and test your integration logic. Test real
@@ -188,7 +188,7 @@ the console (section 7).
 | GET | `/public/openapi.json` | **No sign-in.** This API's OpenAPI 3 document as JSON, tenant endpoints only (no admin, browser sign-in or investor-form paths): generate a client from it, or let an agent read it. It is also listed in `https://zapcloud.dev/.well-known/api-catalog` |
 | GET | `/regions/{regionIdOrSlug}/bucket-tiers` | `[{id, name, max_bytes, max_objects, price_monthly_cents, currency}]`: a bucket's size caps (`small` 50 GB, `standard` 250 GB, `large` 1 TB, `xlarge` 5 TB). `price_monthly_cents` is 0: storage is billed per GB stored, not by the cap |
 | GET | `/regions/{regionIdOrSlug}/images` | `Image{id, name, os_family, min_disk_gb, default_user}` (`default_user` is the SSH login, e.g. `ubuntu`). fsn1-de and bhs1-ca both offer `ubuntu-26.04` (Ubuntu 26.04 LTS), `ubuntu-24.04` (Ubuntu 24.04 LTS), `debian-13` (Debian 13), `rocky-9` (Rocky Linux 9) and `alpine-3.24` (Alpine Linux 3.24). A Region offers its own subset, and it changes: always list them |
-| GET | `/managed-services/flavors?engine=opensearch\|postgresql\|redis&region_id=…` | both required. `{items: [ManagedServiceFlavor{id, engine, name, node_size_id, vcpus, ram_mb, usable_ram_mb, storage_gb_per_node, storage, node_price_monthly_cents, currency, available, unavailable_reason?}], node_counts: [{count, name, description}], node_count_rescalable, cluster_mode?}`. Redis also has `cluster_mode: {shard_counts: [3,5,7,9], replicas_per_shard: [0,1], description, shards_rescalable}` (4.9). A managed instance is `node_count` nodes of one flavor, chosen independently, and costs `node_price_monthly_cents` × `node_count`. Flavors: `eco-cpu-4c4g`, `eco-cpu-8c8g`, `eco-standard-8c16g`, `eco-ram-8c32g` (local NVMe, the size's disk) and, for PostgreSQL and OpenSearch, `eco-cpu-8-ceph`, `eco-cpu-16-ceph` (replicated Ceph, only where the Region has it). `usable_ram_mb`: Redis's maxmemory (70%), OpenSearch's heap (50%), PostgreSQL's RAM less ~1 GB for the node's own services. Node counts: 1 or 3 (odd: failover needs a majority). Only flavors sold in that Region are listed; `available` says whether it can run one now (the size in stock, Ceph). A flavor no longer sold is refused naming the one to use instead |
+| GET | `/managed-services/flavors?engine=opensearch\|postgresql\|redis\|kafka&region_id=…` | both required. `{items: [ManagedServiceFlavor{id, engine, name, node_size_id, vcpus, ram_mb, usable_ram_mb, storage_gb_per_node, storage, node_price_monthly_cents, currency, available, unavailable_reason?}], node_counts: [{count, name, description}], node_count_rescalable, cluster_mode?}`. Redis also has `cluster_mode: {shard_counts: [3,5,7,9], replicas_per_shard: [0,1], description, shards_rescalable}` (4.9). A managed instance is `node_count` nodes of one flavor, chosen independently, and costs `node_price_monthly_cents` × `node_count`. Flavors: `eco-cpu-4c4g`, `eco-cpu-8c8g`, `eco-standard-8c16g`, `eco-ram-8c32g` (local NVMe, the size's disk) and, for PostgreSQL and OpenSearch, `eco-cpu-8-ceph`, `eco-cpu-16-ceph` (replicated Ceph, only where the Region has it). `usable_ram_mb`: Redis's maxmemory (70%), OpenSearch's heap (50%), PostgreSQL's RAM less ~1 GB for the node's own services. Node counts: 1 or 3 (odd: failover needs a majority). Only flavors sold in that Region are listed; `available` says whether it can run one now (the size in stock, Ceph). A flavor no longer sold is refused naming the one to use instead |
 
 The example IDs above are illustrative: always read the lists; they differ
 per Region.
@@ -502,7 +502,7 @@ What you get:
   - a cloud LoadBalancer or network-attached PersistentVolumes;
   - autoscaling, upgrades, or resizing after creation.
 
-### 4.9 Managed data services: OpenSearch, PostgreSQL, Redis
+### 4.9 Managed data services: OpenSearch, PostgreSQL, Redis, Kafka
 
 One API for all three; `engine` picks which.
 
@@ -527,7 +527,7 @@ Create body:
 
 ```json
 {
-  "engine": "postgresql",          // required: opensearch | postgresql | redis
+  "engine": "postgresql",          // required: opensearch | postgresql | redis | kafka
   "name": "orders",                // required, DNS label ≤ 32 chars, unique per project and engine
   "region_id": "fsn1-de",          // required
   "flavor_id": "eco-cpu-8c8g",     // required, one of the engine's flavors (GET /managed-services/flavors)
@@ -560,6 +560,30 @@ Create body:
 | TLS | HTTPS only | TLS only (plaintext is refused) | TLS only (`rediss://`) |
 | Failover | cluster-internal | automatic (CloudNativePG); the endpoint follows the primary | automatic (Sentinel); the endpoint follows the primary. Cluster Mode: a shard's replica takes over its primary's slots |
 | Self-healing | - | - | a node VM down or unresponsive for 5 min is replaced (below) |
+
+**Kafka** (Apache Kafka 4, no ZooKeeper):
+
+| | Kafka |
+|---|---|
+| Flavors | `eco-cpu-4c4g`, `eco-cpu-8c8g`, `eco-standard-8c16g`, `eco-ram-8c32g`, local NVMe. Sold in `bhs1-ca` (Canada) only today: offered where `managed-services/flavors?engine=kafka` lists any |
+| `node_count` | 1 (one broker, one copy: development) or 3 (3 copies of every partition, a write waits for 2: works with one broker down). Fixed later: create a new instance |
+| `version` | `4.3` (default) or `4.4` |
+| `endpoint` | `<ip>:9092`: the bootstrap server, no scheme. Clients are then sent to each broker on its own port of the same address, `<ip>:9192`, `:9193`, `:9194` (`topology[].address`), so allow those outbound too |
+| Security | `SASL_SSL`, `SCRAM-SHA-512`, user `app`, `ca_certificate`. No `uri` |
+| The user may | create, change, read, write and delete topics; use consumer groups and transactions. Not: broker configuration, users, ACLs |
+| Topics | made by the first write (3 partitions) or by your tools; kept 7 days unless you set `retention.ms` / `retention.bytes` on the topic |
+
+- **Clients:** any that speaks SCRAM. Those built on librdkafka (Python
+  `confluent-kafka`, .NET, `kcat`) need version 2.6.1 or later (older ones
+  are refused as if the password were wrong).
+- **Produce with `acks=all` and retries** (most clients' defaults): then a
+  broker restart or loss refuses no write. A write can wait meanwhile (32 s at
+  most in our resize test), so keep delivery timeouts at 60 s or more.
+- **Watch the disk** (metrics panel `disk_used`): from 85% used, producers
+  are slowed to a trickle until it is below 75%, as a full disk would stop
+  the broker. Shorten retention, delete topics or rescale to a bigger flavor.
+- A rescale does one broker at a time, every copy in sync between them. No
+  backups, and a lost broker is not replaced by itself yet.
 
 - **Always verify TLS** with `ca_certificate` (a PEM string, the instance's
   own CA; the endpoint IP is in the certificate). Don't disable verification.
@@ -871,7 +895,8 @@ unit, description, max?, series: [{name, points: [[unix_seconds, value], …]}]}
   last WAL archived), `wal_failures`, `backup_age`, `database_size`; Redis
   `memory`, `clients`, `commands`, `hit_ratio`, `replica_lag`; OpenSearch
   `disk_used`, `health` (0 green, 1 yellow, 2 red), `heap`, `docs`,
-  `operations`; Kubernetes `nodes` (by readiness), `pods` (by phase). Managed
+  `operations`; Kafka `disk_used`, `messages`, `consumer_lag` (per group),
+  `partitions` (missing a copy, without a leader), `topics`; Kubernetes `nodes` (by readiness), `pods` (by phase). Managed
   databases and clusters add `node_cpu`, `node_memory`, `node_disk_io`,
   `node_network` (one series per node VM).
 - Read permission on the resource is enough (viewer). A series with no
@@ -889,7 +914,7 @@ opened the ticket. Send-email-only keys can't use these endpoints.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/support/tickets?project_id=\|organization_id=&status=` | `{items: [SupportTicket]}` of one project, or the organization's own (no project); newest activity first. `status`: `open` (waiting on support), `waiting_customer` (support replied), `closed` |
-| POST | `/support/tickets` | `{project_id \| organization_id, category: technical\|billing\|account\|limit, product?: vm\|kubernetes\|postgresql\|redis\|opensearch\|bucket\|network\|email\|registry\|other, resource_type?, resource_id?, resource_name?, impact: question\|impaired\|down, subject (3-200), body (≤ 20,000), attachment_ids? (≤ 5), limit_name?, limit_value?}` → 201 `SupportTicket{id, number, status, priority, …}`. `limit` needs `limit_name` and `limit_value` (the value you need). `impact: down` means production is down: use it only then |
+| POST | `/support/tickets` | `{project_id \| organization_id, category: technical\|billing\|account\|limit, product?: vm\|kubernetes\|postgresql\|redis\|opensearch\|kafka\|bucket\|network\|email\|registry\|other, resource_type?, resource_id?, resource_name?, impact: question\|impaired\|down, subject (3-200), body (≤ 20,000), attachment_ids? (≤ 5), limit_name?, limit_value?}` → 201 `SupportTicket{id, number, status, priority, …}`. `limit` needs `limit_name` and `limit_value` (the value you need). `impact: down` means production is down: use it only then |
 | GET | `/support/tickets/{ticketId}` | the ticket and `messages: [{author_kind: customer\|staff\|system, author_name, body, created_at, attachments: [{id, filename, content_type, size_bytes}]}]`, oldest first |
 | POST | `/support/tickets/{ticketId}/messages` | `{body, attachment_ids?}`: a reply (waiting on support again; reopens a closed ticket) |
 | POST | `/support/tickets/{ticketId}/close` | closes it (`closed_by: customer`); support can close it too, and a ticket waiting on you for 7 days closes itself (a reminder comes on day 5) |
@@ -1155,6 +1180,26 @@ file. Data is persisted (AOF, fsync every second) and memory is capped at
 when full rather than silently dropping keys, so set TTLs on cache entries.
 After a failover, reconnect and retry; most clients do this automatically.
 
+### 5.6b Use Managed Kafka
+
+```bash
+K=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
+  -d "{\"engine\":\"kafka\",\"name\":\"events\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8c8g\",\"node_count\":3,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
+wait_for "$API/projects/$P/managed-services/$K" ready
+CR=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services/$K/credentials")
+jq -r .ca_certificate <<<"$CR" > events-ca.pem
+kcat -L -b "$(jq -r .endpoint <<<"$CR")" -X security.protocol=SASL_SSL -X sasl.mechanisms=SCRAM-SHA-512 \
+  -X sasl.username="$(jq -r .username <<<"$CR")" -X sasl.password="$(jq -r .password <<<"$CR")" -X ssl.ca.location=events-ca.pem
+```
+
+Python (`confluent-kafka`): `{"bootstrap.servers": endpoint,
+"security.protocol": "SASL_SSL", "sasl.mechanisms": "SCRAM-SHA-512",
+"sasl.username": "app", "sasl.password": ..., "ssl.ca.location":
+"events-ca.pem"}`. Java: `ssl.truststore.type=PEM`,
+`ssl.truststore.location=events-ca.pem` and
+`sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule
+required username="app" password="...";`.
+
 ### 5.7 Send transactional email
 
 ```bash
@@ -1207,7 +1252,7 @@ then `set image` to an older tag, and `kubectl` sees every deploy as a change.
 | Kubeconfig | **Don't persist it** (preferred) | Fetch it at deploy time (`GET …/kubeconfig`), keep it in memory or a `0600` temp file, delete it afterwards. It's always re-fetchable, so a cached copy only adds risk. |
 | Kubeconfig (if you must cache) | Encrypted at rest | On Windows use DPAPI. On Linux/containers use your platform's secret store or ASP.NET Data Protection; DPAPI doesn't exist there. If the cached copy stops authenticating, fetch it again. |
 | Bucket secret key | Your secret store | Shown once. If lost, mint a new pair (`POST …/credentials`). |
-| Managed-service password, `uri` + CA (OpenSearch, PostgreSQL, Redis) | Your secret store, or fetch at startup | Re-fetchable at any time with the API key. |
+| Managed-service password, `uri` + CA (OpenSearch, PostgreSQL, Redis, Kafka) | Your secret store, or fetch at startup | Re-fetchable at any time with the API key. |
 
 DPAPI example (.NET, Windows only):
 
@@ -1241,7 +1286,7 @@ Add-Type -AssemblyName System.Security
 | Task | Recommendation |
 |---|---|
 | Create project, invite people, create the API key | **By hand** in the console (one-time; the key is shown once). |
-| Create long-lived infrastructure (Kubernetes cluster, managed OpenSearch/PostgreSQL/Redis, buckets, floating IPs) | **By hand, or a one-off "provision" script a human runs.** It costs money and takes minutes. Don't create it on app startup or on every CI run. If you script it, use *find by name, create if missing* so re-runs are safe. |
+| Create long-lived infrastructure (Kubernetes cluster, managed OpenSearch/PostgreSQL/Redis/Kafka, buckets, floating IPs) | **By hand, or a one-off "provision" script a human runs.** It costs money and takes minutes. Don't create it on app startup or on every CI run. If you script it, use *find by name, create if missing* so re-runs are safe. |
 | Deploy/update containers (`kubectl apply`) | **Automate** (CI/CD), fetching the kubeconfig on each run. |
 | Create/delete short-lived VMs (jobs, test environments) | **Automate** freely. Always delete what you create, e.g. in a `finally` block. |
 | Firewall rules, DNS records, TLS setup (cert-manager / Cloudflare) | **By hand**, once per environment. A rule without `server_id` affects every server in the Region. |
@@ -1304,7 +1349,7 @@ GET|PATCH /api/v1/organizations/{o}/billing   POST …/top-ups   POST …/paymen
 GET    /api/v1/regions
 GET    /api/v1/regions/{r}/sizes
 GET    /api/v1/regions/{r}/images
-GET    /api/v1/managed-services/flavors?engine=opensearch|postgresql|redis&region_id={r}
+GET    /api/v1/managed-services/flavors?engine=opensearch|postgresql|redis|kafka&region_id={r}
 
 GET|POST          /api/v1/projects/{p}/ssh-keys                 DELETE …/{id}
 GET|POST          /api/v1/projects/{p}/servers                  GET|DELETE …/{id}   POST …/{id}/actions   POST …/{id}/password   POST …/{id}/console (+ GET …/console/ws)   GET …/{id}/firewall
