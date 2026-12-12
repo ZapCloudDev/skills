@@ -354,6 +354,11 @@ Networks and firewall rules with `used_by` set are that resource's too: deleting
   anyone in, add the rule twice, with `0.0.0.0/0` and with `::/0`.
 - **A Region rule (no `server_id`) applies to every server of the project
   in that Region**, Kubernetes and managed-service nodes included.
+- **A database's or cluster's own rules reach its own nodes only**
+  (`"applies_to": "nodes"`, with `used_by`): its ports are not opened on your
+  other servers. They also apply to servers you put on that cluster's
+  network. `applies_to` on every rule says who it is for: `region`, `server`
+  or `nodes`.
 - **A server's own rules replace the Region rules for the same direction,
   protocol and ports on that server**, over IPv4 and IPv6 alike; the Region
   rules they don't touch still apply. A server rule for TCP 22 from
@@ -1265,9 +1270,8 @@ Add-Type -AssemblyName System.Security
   before a feature existed don't get it: before 2026-11-12 no load-balanced
   endpoint, backups, 5433 or 6432; before 2026-11-13 no disk usage or
   versions in their metrics and Settings.
-- A database's or cluster's rules (`used_by`) are Region rules: a database's
-  `allowed_cidr` rule opens its ports on every server of the project there,
-  and a server's own rules don't replace it.
+- A load balancer's rules are Region rules: they open its ports on every
+  server of the project there, and a server's own rules don't replace them.
 - Object storage: HTTPS where the Region has a TLS name
   (`https://s3.fsn1-de.zapcloud.dev`, path-style), else plain HTTP; use the
   bucket's `endpoint_url`. Presigned uploads are one PUT (5 GiB at most).
