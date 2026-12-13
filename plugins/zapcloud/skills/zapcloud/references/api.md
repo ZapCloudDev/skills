@@ -357,7 +357,8 @@ Networks and firewall rules with `used_by` set are that resource's too: deleting
 - **A database's or cluster's own rules reach its own nodes only**
   (`"applies_to": "nodes"`, with `used_by`): its ports are not opened on your
   other servers. They also apply to servers you put on that cluster's
-  network. `applies_to` on every rule says who it is for: `region`, `server`
+  network. **A load balancer's rules reach the servers behind it only**, in
+  the same way: they follow its members. `applies_to` on every rule says who it is for: `region`, `server`
   or `nodes`.
 - **A server's own rules replace the Region rules for the same direction,
   protocol and ports on that server**, over IPv4 and IPv6 alike; the Region
@@ -579,9 +580,12 @@ Create body:
 - **Produce with `acks=all` and retries** (most clients' defaults): then a
   broker restart or loss refuses no write. A write can wait meanwhile (32 s at
   most in our resize test), so keep delivery timeouts at 60 s or more.
-- **Watch the disk** (metrics panel `disk_used`): from 85% used, producers
-  are slowed to a trickle until it is below 75%, as a full disk would stop
-  the broker. Shorten retention, delete topics or rescale to a bigger flavor.
+- **Watch the disk** (metrics panel `disk_used`): from 85% used, writes are
+  refused until it is below 75%, as a full disk would stop the broker. The
+  error is `TopicAuthorizationException` ("Not authorized to access topics",
+  `TOPIC_AUTHORIZATION_FAILED`) on every topic at once; reads go on. Shorten
+  retention, delete topics or rescale to a bigger flavor: the same clients
+  then write again, with no restart.
 - A rescale does one broker at a time, every copy in sync between them. No
   backups, and a lost broker is not replaced by itself yet.
 
@@ -1315,8 +1319,7 @@ Add-Type -AssemblyName System.Security
   before a feature existed don't get it: before 2026-11-12 no load-balanced
   endpoint, backups, 5433 or 6432; before 2026-11-13 no disk usage or
   versions in their metrics and Settings.
-- A load balancer's rules are Region rules: they open its ports on every
-  server of the project there, and a server's own rules don't replace them.
+- A server's own rules don't replace those of a load balancer it is behind.
 - Object storage: HTTPS where the Region has a TLS name
   (`https://s3.fsn1-de.zapcloud.dev`, path-style), else plain HTTP; use the
   bucket's `endpoint_url`. Presigned uploads are one PUT (5 GiB at most).
