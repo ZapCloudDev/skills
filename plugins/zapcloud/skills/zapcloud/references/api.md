@@ -584,8 +584,10 @@ Create body:
   refused until it is below 75%, as a full disk would stop the broker. The
   error is `TopicAuthorizationException` ("Not authorized to access topics",
   `TOPIC_AUTHORIZATION_FAILED`) on every topic at once; reads go on. Shorten
-  retention, delete topics or rescale to a bigger flavor: the same clients
-  then write again, with no restart.
+  retention, delete topics or rescale to a bigger flavor: new writes then
+  work again, with no restart (tested with the Java client). **Handle the send
+  error:** client libraries don't retry this one, so a refused message is lost
+  unless your code sends it again.
 - A rescale does one broker at a time, every copy in sync between them. No
   backups, and a lost broker is not replaced by itself yet.
 
