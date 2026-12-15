@@ -449,7 +449,7 @@ S3 client settings:
 | GET | `…/kubernetes-clusters/{clusterId}/kubeconfig` | `{"kubeconfig": "<YAML>"}`; `409` until `ready` |
 | POST | `…/kubernetes-clusters/{clusterId}/scale` | `{"node_count"?: 5, "node_size_id"?: "eco-standard-8c16g", "delete_volumes"?: false}` → `202`, `status: updating` until `ready` again (the cluster keeps running; progress in `status_message` and each node's `status`/`size_id`). New nodes come at the new size; existing nodes are resized one at a time (cordoned, drained honoring PodDisruptionBudgets, resized in place, uncordoned; workers first, the server node last, whose API pauses for its reboot); removed nodes are the newest, drained first. `409` over the project's limits or the Region's room, for a smaller-disk size, or when a node to remove holds a PersistentVolume (node-local) unless `delete_volumes: true` |
 | GET | `…/kubernetes-clusters/{clusterId}/metrics?range=1h` | nodes by readiness, pods by phase, and each node VM's CPU, memory, disk and network (see 4.13) |
-| DELETE | `…/kubernetes-clusters/{clusterId}` | `202` → `deleting`; removes its VMs, IP, firewall rules, network |
+| DELETE | `…/kubernetes-clusters/{clusterId}` | `202` → `deleting`; removes its VMs, IP, firewall rules, network. `409` while a database allows it (`allowed_network_id`): change that first |
 
 Create body:
 
@@ -538,7 +538,7 @@ Create body:
   "replicas_per_shard": 1,         // Redis Cluster Mode: 0 or 1 (default 1)
   "version": "18",                 // optional, engine default when omitted (below)
   "allowed_cidr": "203.0.113.0/24", // optional, public addresses that may reach the client port; default 0.0.0.0/0 (none with allowed_network_id): narrow it!
-  "allowed_network_id": "…",        // optional, one of your networks in the Region (GET …/networks): its VMs may reach it, also those without a public IPv4
+  "allowed_network_id": "…",        // optional, one of your networks in the Region (GET …/networks): its VMs may reach it, also those without a public IPv4; or a Kubernetes cluster's
   "replication_durability": "preferred", // optional, PostgreSQL with 3 nodes only (400 with 1); default preferred
   "restore_from": {                 // optional, PostgreSQL: start from another database's backups (5.5)
     "instance_id": "…",             //   same project, Region and major version; may be deleted (until backups_expire_at)
@@ -568,12 +568,15 @@ its nodes' `private_ip` are on it and nothing outside reaches them. Clients
 use the endpoint, and the firewall checks the address they come from:
 - A VM with a public IPv4 comes from that address: put it in `allowed_cidr`.
 - A VM without one comes from its network's router address: allow the network
-  with `allowed_network_id` (your own networks; not a database's or a
-  cluster's). The traffic stays inside the Region.
+  with `allowed_network_id`. The traffic stays inside the Region.
+- A Kubernetes cluster: allow its network the same way (`used_by`
+  `"Kubernetes cluster <name>"`). All its nodes and pods get in, node 0 with
+  its public IPv4 too. Another database's network is refused.
 - A private range (10/8, 172.16/12, 192.168/16, 100.64/10) in `allowed_cidr`
   is refused (`400`): the first three never match, and 100.64/10 holds every
   network's router, other customers' too.
-- A network a database allows can't be deleted (`409`) until it doesn't.
+- A network or cluster a database allows can't be deleted (`409`) until it
+  doesn't. A database takes one network.
 
 **Kafka** (Apache Kafka 4, no ZooKeeper):
 
@@ -1122,10 +1125,11 @@ jq -r .ca_certificate <<<"$CR" > opensearch-ca.pem
 curl --cacert opensearch-ca.pem -u "admin:$(jq -r .password <<<"$CR")" "$(jq -r .endpoint <<<"$CR")/_cluster/health"
 ```
 
-If your app runs in a ZapCloud Kubernetes cluster, pods leave through their
-node: pods on node 0 come from the cluster's public IP, so set `allowed_cidr`
-to it. Pods on the other nodes come from the cluster network's router address,
-and a cluster's network can't be named in `allowed_network_id` yet.
+If your app runs in a ZapCloud Kubernetes cluster in the same Region, allow
+the cluster: `allowed_network_id` = the id of the network whose `used_by` is
+`"Kubernetes cluster <name>"` (`GET …/networks`). It covers the pods on every
+node. Allowing only the cluster's public IP covers node 0 alone: pods on the
+other nodes come from another address.
 
 **Snapshots to your own bucket.** The nodes have `repository-s3`, pointed at
 the Region's object storage; give them a key of a bucket in the same Region,
