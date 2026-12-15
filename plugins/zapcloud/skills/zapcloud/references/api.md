@@ -571,7 +571,8 @@ use the endpoint, and the firewall checks the address they come from:
   with `allowed_network_id` (your own networks; not a database's or a
   cluster's). The traffic stays inside the Region.
 - A private range (10/8, 172.16/12, 192.168/16, 100.64/10) in `allowed_cidr`
-  is refused (`400`): traffic never comes from one.
+  is refused (`400`): the first three never match, and 100.64/10 holds every
+  network's router, other customers' too.
 - A network a database allows can't be deleted (`409`) until it doesn't.
 
 **Kafka** (Apache Kafka 4, no ZooKeeper):
