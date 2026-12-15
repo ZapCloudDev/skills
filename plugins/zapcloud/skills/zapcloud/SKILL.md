@@ -205,7 +205,9 @@ examples in `references/api.md` use curl and jq.
   - No `psql` installed?
     `docker run --rm -v "$PWD:/w" -w /w postgres:18-alpine psql ...` (in
     PowerShell, `${PWD}`).
-  - Set `allowed_cidr` to the callers' IP addresses rather than `0.0.0.0/0`.
+  - Set `allowed_cidr` to the callers' public IP addresses rather than
+    `0.0.0.0/0`. For VMs without a public IPv4, allow their network with
+    `allowed_network_id` (a private range in `allowed_cidr` never matches).
   - PostgreSQL with standbys has three ports on one address: `5432` the
     primary (`uri`), `5433` the standbys, read-only (`read_only_uri`),
     `6432` PgBouncer in transaction mode (`pooler_uri`: no session state

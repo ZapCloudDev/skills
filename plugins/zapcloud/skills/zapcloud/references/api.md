@@ -513,7 +513,7 @@ One API for all three; `engine` picks which.
 | GET | `…/managed-services?engine=…&include_deleted=true` | both optional; `include_deleted` adds deleted PostgreSQL databases whose backups are still kept (`status: deleted`, `backups_expire_at`) |
 | POST | `…/managed-services` | see below → `202`, `pending` |
 | GET | `…/managed-services/{instanceId}` | poll until `ready` |
-| PATCH | `…/managed-services/{instanceId}` | `{"replication_durability": "async" \| "preferred" \| "required"}`, PostgreSQL with standbys, `ready` only → `200`, `replication_state: applying` until applied (about a minute; no restart). PostgreSQL: `{"maintenance_window": {"day_of_week": 0-6, "start_hour": 0-23}}` (UTC, 0 = Sunday) or `{"maintenance_window": {"reset": true}}` |
+| PATCH | `…/managed-services/{instanceId}` | `{"replication_durability": "async" \| "preferred" \| "required"}`, PostgreSQL with standbys, `ready` only → `200`, `replication_state: applying` until applied (about a minute; no restart). PostgreSQL: `{"maintenance_window": {"day_of_week": 0-6, "start_hour": 0-23}}` (UTC, 0 = Sunday) or `{"maintenance_window": {"reset": true}}`. Who may reach it, any engine, `ready` only: `{"allowed_cidr": "203.0.113.0/24", "allowed_network_id": "<network id>"}` (either or both; `""` clears one, one must stay set; `409` during a rescale). Takes effect within seconds: the new rules are added before the old ones go |
 | POST | `…/managed-services/{instanceId}/upgrade` | PostgreSQL: `{"targets": {"pgbouncer": "1.26.1"}}` (versions from `components[].available`) schedules an upgrade for the maintenance window; `{"now": true}` starts the scheduled one now → `202`; `409` while one runs or when not `ready` |
 | POST | `…/managed-services/{instanceId}/rescale` | `{"flavor_id"?: "eco-cpu-8c8g", "node_count"?: 3, "shards"?: 5, "accept_no_backup"?: false}` (each omitted = unchanged; `shards` only for Redis Cluster Mode, whose `node_count` follows) → `202`; watch `rescale.state` (`running` → `done` / `failed`, with `detail`, `steps`, `switchovers`, `from_`/`to_flavor_id`, `from_`/`to_node_count`); `flavor_id` and `node_count` change when done. Nodes are resized in place one at a time: PostgreSQL after a fresh base backup, standbys first, a switchover, the old primary (a few seconds of failed writes; reconnect and retry); Redis primary last (a Sentinel failover); OpenSearch one node at a time. Memory and connection settings follow the new size. Only PostgreSQL changes its node count (1 ↔ 3, `node_count_rescalable`); Redis Cluster Mode changes `shards` instead (new shards' nodes join and hash slots move to them; fewer: the last shards' slots move away first, then their nodes go; no key is lost; `from_`/`to_shards` in `rescale`); both with a flavor at once is fine. `400`: an unknown flavor or a node count the engine doesn't run. `409`: less storage per node (disks never shrink), another storage type, another node count for Redis/OpenSearch, over limits or the Region's room, an upgrade pending, or Redis/OpenSearch without `accept_no_backup` (they have no backups) |
 | GET | `…/managed-services/{instanceId}/credentials` | `{endpoint, username, password, ca_certificate, database?, uri, read_only_uri?, pooler_uri?}`; `409` until `ready` |
@@ -537,7 +537,8 @@ Create body:
   "shards": 3,                     // Redis Cluster Mode: 3, 5, 7 or 9 primaries
   "replicas_per_shard": 1,         // Redis Cluster Mode: 0 or 1 (default 1)
   "version": "18",                 // optional, engine default when omitted (below)
-  "allowed_cidr": "203.0.113.0/24", // optional, who may reach the client port; default 0.0.0.0/0: narrow it!
+  "allowed_cidr": "203.0.113.0/24", // optional, public addresses that may reach the client port; default 0.0.0.0/0 (none with allowed_network_id): narrow it!
+  "allowed_network_id": "…",        // optional, one of your networks in the Region (GET …/networks): its VMs may reach it, also those without a public IPv4
   "replication_durability": "preferred", // optional, PostgreSQL with 3 nodes only (400 with 1); default preferred
   "restore_from": {                 // optional, PostgreSQL: start from another database's backups (5.5)
     "instance_id": "…",             //   same project, Region and major version; may be deleted (until backups_expire_at)
@@ -561,6 +562,17 @@ Create body:
 | TLS | HTTPS only | TLS only (plaintext is refused) | TLS only (`rediss://`) |
 | Failover | cluster-internal | automatic (CloudNativePG); the endpoint follows the primary | automatic (Sentinel); the endpoint follows the primary. Cluster Mode: a shard's replica takes over its primary's slots |
 | Self-healing | - | - | a node VM down or unresponsive for 5 min is replaced (below) |
+
+**Who may reach it** (every engine). A database runs in a network of its own;
+its nodes' `private_ip` are on it and nothing outside reaches them. Clients
+use the endpoint, and the firewall checks the address they come from:
+- A VM with a public IPv4 comes from that address: put it in `allowed_cidr`.
+- A VM without one comes from its network's router address: allow the network
+  with `allowed_network_id` (your own networks; not a database's or a
+  cluster's). The traffic stays inside the Region.
+- A private range (10/8, 172.16/12, 192.168/16, 100.64/10) in `allowed_cidr`
+  is refused (`400`): traffic never comes from one.
+- A network a database allows can't be deleted (`409`) until it doesn't.
 
 **Kafka** (Apache Kafka 4, no ZooKeeper):
 
@@ -1109,8 +1121,10 @@ jq -r .ca_certificate <<<"$CR" > opensearch-ca.pem
 curl --cacert opensearch-ca.pem -u "admin:$(jq -r .password <<<"$CR")" "$(jq -r .endpoint <<<"$CR")/_cluster/health"
 ```
 
-If your app runs in a ZapCloud Kubernetes cluster, set `allowed_cidr` to the
-cluster's public IP (node 0), because pods leave through the nodes.
+If your app runs in a ZapCloud Kubernetes cluster, pods leave through their
+node: pods on node 0 come from the cluster's public IP, so set `allowed_cidr`
+to it. Pods on the other nodes come from the cluster network's router address,
+and a cluster's network can't be named in `allowed_network_id` yet.
 
 **Snapshots to your own bucket.** The nodes have `repository-s3`, pointed at
 the Region's object storage; give them a key of a bucket in the same Region,
