@@ -108,7 +108,8 @@ examples in `references/api.md` use curl and jq.
    `202` with a transitional status (`building`, `pending`, `creating`,
    `deleting`). Poll with `zc.py wait`. Typical times:
    - VMs: 1–2 minutes.
-   - Kubernetes clusters and managed databases: 5–15 minutes.
+   - Kubernetes clusters: 1–3 minutes.
+   - Managed databases: 3–10 minutes.
 
    If the status becomes `failed` or `error`, `status_message` says why.
    Report it rather than retrying in a loop.
@@ -188,6 +189,14 @@ examples in `references/api.md` use curl and jq.
   the same direction, protocol and ports there. Inbound traffic is denied
   except SSH (22) and ICMP, so add a rule for each port you serve. Outbound
   traffic is open.
+- **An app with a Dockerfile** (or a `fly.toml`): `zap launch` once, then
+  `zap deploy` (https://zapcloud.dev/docs/apps, recipe 5.2). Prefer it to
+  writing Kubernetes manifests or a script of your own. `zap launch` creates a
+  cluster that costs money: confirm first.
+- **Infrastructure as code:** the provider for Terraform and OpenTofu,
+  `source = "zapcloud.dev/zapcloud/zapcloud"`, with `ZAPCLOUD_API_KEY` in the
+  environment (https://zapcloud.dev/docs/terraform). Use it when the project
+  already has `.tf` files, or the user asks for it.
 - **Kubernetes.** `GET kubernetes-clusters/<id>/kubeconfig` gives a
   cluster-admin kubeconfig. Write it to a `0600` temp file, use it with
   `kubectl --kubeconfig`, then delete it.

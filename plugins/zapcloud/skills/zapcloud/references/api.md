@@ -69,7 +69,7 @@ deployments against production.
 | Field names | `snake_case`. Timestamps are RFC 3339 UTC strings. IDs are opaque strings (UUIDs): never parse them. |
 | Lists | Always `{"items": [...]}`. No pagination. Deleted resources disappear from lists. |
 | Region | Every resource lives in exactly one Region, chosen at creation with `region_id`. `region_id` accepts the Region **id or slug** (e.g. `fsn1-de`). Responses always return the id. Nothing moves between Regions. |
-| Async | Creating/deleting infrastructure returns `202 Accepted` with the resource in a transitional status (`building`, `creating`, `pending`, `deleting`). **Poll** `GET` on the resource until it reaches a final status. Suggested: every 5 s; VMs take ~1–2 min, Kubernetes and managed services ~5–15 min. |
+| Async | Creating/deleting infrastructure returns `202 Accepted` with the resource in a transitional status (`building`, `creating`, `pending`, `deleting`). **Poll** `GET` on the resource until it reaches a final status. Suggested: every 5 s; VMs take ~1–2 min, Kubernetes ~1–3 min, managed services ~3–10 min. |
 | Names | Most names are DNS labels: lowercase letters, digits, `-`, starting and ending alphanumeric. A bad server, network, cluster or managed-service name → `400 invalid_argument` whose message says exactly what's wrong (e.g. `name can't contain "_": use only lowercase letters, digits and hyphens`); a network can't be called `default`. Names are unique per project (per Region for servers, networks and buckets). A duplicate name → `409 already_exists`. Use this for idempotency: *list → find by name → create if missing*. |
 | Secrets in responses | API key secrets, bucket secret keys: shown **once** at creation. Kubeconfigs and managed-service credentials: re-fetchable at any time. |
 | Rate limits | 1,200 API requests per minute per API key (a console session: per user). Past it: `429` with `code: rate_limited` and a `Retry-After` header (seconds): wait that long, then retry. Poll at most once per resource every few seconds. |
@@ -459,8 +459,9 @@ Create body:
   "region_id": "fsn1-de",     // required
   "node_count": 3,            // required, 1–50 (node 0 = control plane + worker)
   "node_size_id": "eco-cpu-8c8g",// required, from /sizes
-  "version": "v1.33"          // optional k3s channel ("stable" if omitted)
-}
+  "version": "v1.33",         // optional k3s channel ("stable" if omitted)
+  "public_http": true         // optional, default false: TCP 80 and 443 open from anywhere on this cluster's nodes only
+}                             //   (fixed later), instead of a firewall rule for every server of the project
 ```
 
 `KubernetesCluster` fields:
@@ -502,6 +503,26 @@ What you get:
 - **Not included:**
   - a cloud LoadBalancer or network-attached PersistentVolumes;
   - autoscaling, upgrades, or resizing after creation.
+
+**Apps.** What the `zap` CLI put on a cluster (recipe 5.2;
+https://zapcloud.dev/docs/apps), also in the console under Apps.
+New versions come from `zap deploy`
+only: this API has no code to build.
+
+| Method | Path | Body / notes |
+|---|---|---|
+| GET | `…/apps` | `{"items": [App], "unreachable": ["<cluster>"]}`: every cluster's apps, without copies, releases, jobs and secrets. `unreachable`: ready clusters that didn't answer |
+| GET | `…/kubernetes-clusters/{clusterId}/apps/{appName}` | `App{name, cluster_id, cluster_name, region_id, version, releasing, address, domains: [{name, ready}], processes: [{name, command, count, max_count, memory_mb, files, web, running}], copies: [{name, process, state, restarts, started_at, cpu_millis, memory_mb}], releases: [{version, kind, note, by, created_at, status, reason, image}], jobs: [{name, schedule, command, last_status, last_at}], secrets: ["NAME"]}`. While `releasing`, poll every few seconds; the first release then says how it went |
+| GET | `…/kubernetes-clusters/{clusterId}/apps/{appName}/logs?process=web&lines=200` | `{"items": [{at, copy, text}]}`, oldest first; `lines` (1-1000) of each copy |
+| PATCH | `…/kubernetes-clusters/{clusterId}/apps/{appName}/secrets` | `{"set": {"NAME": "value"}, "unset": ["OLD"]}` → `202`. The app restarts with them; if it doesn't come up, both go back. Values can't be read back |
+| POST | `…/kubernetes-clusters/{clusterId}/apps/{appName}/domains` | `{"domain": "shop.example.com"}`. `ready: false` until its A record leads to `address`: change the DNS, then call it again. HTTPS follows within a minute |
+| DELETE | `…/kubernetes-clusters/{clusterId}/apps/{appName}/domains/{domain}` | the first address stays (`409`) |
+| POST | `…/kubernetes-clusters/{clusterId}/apps/{appName}/scale` | `{"process": "web", "count": 2, "max_count": 6, "memory": "512mb"}` → `202`. `max_count` (missing = none): more copies while they use over 0.7 of a vCPU each. The app's `zap.toml` isn't changed: the next deploy sets it back |
+| POST | `…/kubernetes-clusters/{clusterId}/apps/{appName}/rollback` | `{"version": 12}`, or `{}` for the version before → `202`: its image, settings and secrets |
+| DELETE | `…/kubernetes-clusters/{clusterId}/apps/{appName}` | `204`; its versions, secrets and lasting files too. The cluster and databases stay, and are billed |
+
+`409 failed_precondition` also means: another release runs, or the cluster
+doesn't answer. `429 rate_limited`: over 8 calls about a project's apps at once.
 
 ### 4.9 Managed data services: OpenSearch, PostgreSQL, Redis, Kafka
 
@@ -1044,6 +1065,24 @@ for VMs.
 
 ### 5.2 Deploy containers to Managed Kubernetes
 
+**For an app with a Dockerfile, use the `zap` CLI first**: it does all of this
+section by itself (cluster, registry, build without local Docker, HTTPS,
+release command, health check, switching with no failed requests, rollback)
+and reads a `fly.toml`. Guide: https://zapcloud.dev/docs/apps
+
+```bash
+curl -fsSL https://zapcloud.dev/install.sh | sh     # Windows: irm https://zapcloud.dev/install.ps1 | iex
+export ZAPCLOUD_API_KEY=zc_...                      # a project key, as everywhere
+zap launch --yes --name shop --pg                   # once; creates a cluster and a database, which cost money: ask first
+zap deploy                                          # every new version; --image REF releases a ready image
+zap status; zap logs -n 50; zap rollback
+printf %s "$VALUE" | zap secrets set NAME           # a value from stdin, not from the command line
+zap pg attach shop-db; zap redis create             # DATABASE_URL, REDIS_URL; one PostgreSQL server can serve several apps
+SOURCE_DATABASE_URL=postgres://... zap pg import --yes   # REPLACES the app's tables with another database's: ask first
+```
+
+By hand:
+
 Flow: **ensure cluster → get kubeconfig → keep it secret → `kubectl apply`**.
 
 ```bash
@@ -1051,7 +1090,7 @@ Flow: **ensure cluster → get kubeconfig → keep it secret → `kubectl apply`
 C=$(curl -sf "${H[@]}" "$API/projects/$P/kubernetes-clusters" | jq -r '.items[] | select(.name=="apps") | .id')
 [[ -n $C ]] || C=$(curl -sf "${H[@]}" "$API/projects/$P/kubernetes-clusters" \
   -d "{\"name\":\"apps\",\"region_id\":\"$REGION\",\"node_count\":3,\"node_size_id\":\"eco-cpu-8c8g\"}" | jq -r .id)
-wait_for "$API/projects/$P/kubernetes-clusters/$C" ready     # 5–15 min on first creation
+wait_for "$API/projects/$P/kubernetes-clusters/$C" ready     # 1–3 min on first creation
 
 # 2. Fetch the kubeconfig into a private temp file, use it, delete it
 KCFG=$(mktemp); chmod 600 "$KCFG"; trap 'rm -f "$KCFG"' EXIT
@@ -1063,8 +1102,8 @@ kubectl --kubeconfig "$KCFG" rollout status deploy/api
 ```
 
 **Exposing HTTP(S) apps.** Do this once:
-1. Add firewall rules for TCP 80 and 443 in the cluster's Region (see 5.1,
-   step 3).
+1. Create the cluster with `"public_http": true`. For one made without it,
+   add firewall rules for TCP 80 and 443 in its Region (see 5.1, step 3).
 2. Point your DNS (e.g. `api.zapride.ca`) at the host part of the cluster's
    `api_endpoint`.
 3. Create a standard `Ingress`. k3s's Traefik serves it on ports 80 and 443.
