@@ -664,8 +664,11 @@ use the endpoint, and the firewall checks the address they come from:
     lose the last few acknowledged writes.
   - `preferred` (default): each commit waits for one standby, but if none is
     up, writes go on without that guarantee.
-  - `required`: no acknowledged write is ever lost, but writes pause while
-    no standby is up.
+  - `required`: every commit waits for a standby, so an acknowledged write
+    is on two nodes; writes pause while no standby is up.
+
+  A database that grows from 1 to 3 nodes gets `preferred`; back on 1 node it
+  has none.
 
   Change it on a running database with PATCH: no restart. `replication_state`
   says what the database is doing now: `synchronous`, `async`,
