@@ -681,14 +681,18 @@ use the endpoint, and the firewall checks the address they come from:
   changed. A deleted database's backups are kept 7 days, so it can still be
   restored. The backup store is ZapCloud's, not one of your buckets.
 - **PostgreSQL extensions.** `zcadmin` (or a database's owner) turns these on
-  with `CREATE EXTENSION`, on every version: pgvector (`CREATE EXTENSION
+  with `CREATE EXTENSION`, on every version: PostGIS 3.7 (`postgis`, and
+  `postgis_raster`, `postgis_topology`, `postgis_sfcgal`,
+  `address_standardizer`, `address_standardizer_data_us`, `pgrouting`; from
+  PostgreSQL 16 on also `postgis_tiger_geocoder`), pgvector (`CREATE EXTENSION
   vector`), `btree_gin`, `btree_gist`, `citext`, `cube`, `dict_int`, `fuzzystrmatch`, `hstore`, `intarray`,
   `isn`, `lo`, `ltree`, `pg_trgm`, `pgcrypto`,
   `seg`, `tablefunc`, `tcn`, `tsm_system_rows`, `tsm_system_time`, `unaccent` and `uuid-ossp`.
   Others are refused (`permission denied to create extension`). A dump that
   uses them restores as `zcadmin` with `pg_restore --no-owner --no-acl`.
-  pgvector: databases created or restored since 2026-12-20; for an older one,
-  restore it into a new database, or ask support.
+  pgvector and PostGIS: databases created or restored since 2026-12-21; for an
+  older one, restore it into a new database, or ask support. PostGIS's GDAL
+  drivers are off: no `ST_AsTIFF`, `ST_AsPNG` or `ST_FromGDALRaster`.
 - **Redis Cluster Mode** (`"mode": "cluster"`): for large caches. The 16,384
   hash slots are spread over `shards` primaries; `usable_ram_mb` on the
   instance is all of them together. Use a **cluster-aware client** (redis-py
