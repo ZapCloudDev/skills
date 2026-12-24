@@ -187,7 +187,7 @@ the console (section 7).
 | GET | `/public/catalog` | **No sign-in.** `{currency: "USD", families, regions: [{id, slug, display_name, rates: {vcpu_cents, ram_gb_cents, ssd_10gb_cents, ipv4_cents, object_storage_gb_micros, dedicated_vcpu_weight, managed_multiplier_pct}, sizes: [Size]}], email: {free_per_month, cents_per_1000}}`: every Region's sizes and prices. A size costs vCPUs × `vcpu_cents` (a dedicated vCPU counts as `dedicated_vcpu_weight` vCPUs) + RAM GB × `ram_gb_cents` + disk GB × `ssd_10gb_cents` / 10 (to the cent); a managed node the same for its size and storage × the engine's percent (150 = 1.5x). Object storage is `object_storage_gb_micros` per GB stored a month (7500 = $0.0075), with no transfer or request fees; email is `free_per_month` recipients free per organization, then `cents_per_1000`. Prices can change (from a stated time, for running resources too): read them, don't hard-code |
 | GET | `/public/uptime` | **No sign-in.** `{services: [{service, region, region_name, state, days: [{day, measured_minutes, down_minutes}]}]}`: the measured uptime behind zapcloud.dev/status, at most 90 UTC days, checked every minute. `service` is `website`, `api`, `signin` or `email` (no `region`), or per Region `servers`, `network`, `object_storage`, `registry` or `control` (creating and changing resources). `state` now: `operational`, `degraded`, `down` or `not_measured`. Uptime = 1 - down / measured |
 | GET | `/public/openapi.json` | **No sign-in.** This API's OpenAPI 3 document as JSON, tenant endpoints only (no admin, browser sign-in or investor-form paths): generate a client from it, or let an agent read it. It is also listed in `https://zapcloud.dev/.well-known/api-catalog` |
-| GET | `/regions/{regionIdOrSlug}/bucket-tiers` | `[{id, name, max_bytes, max_objects, price_monthly_cents, currency}]`: a bucket's size caps (`small` 50 GB, `standard` 250 GB, `large` 1 TB, `xlarge` 5 TB). `price_monthly_cents` is 0: storage is billed per GB stored, not by the cap |
+| GET | `/regions/{regionIdOrSlug}/bucket-tiers` | `[{id, name, max_bytes, max_objects, available, price_monthly_cents, currency}]`: a bucket's size caps (`small` 50 GB, `standard` 250 GB, `large` 1 TB, `large-2tb` 2 TB, `xlarge` 5 TB). `available`: the Region has room for one now. `price_monthly_cents` is 0: storage is billed per GB stored, not by the cap |
 | GET | `/regions/{regionIdOrSlug}/images` | `Image{id, name, os_family, min_disk_gb, default_user}` (`default_user` is the SSH login, e.g. `ubuntu`). fsn1-de and bhs1-ca both offer `ubuntu-26.04` (Ubuntu 26.04 LTS), `ubuntu-24.04` (Ubuntu 24.04 LTS), `debian-13` (Debian 13), `rocky-9` (Rocky Linux 9) and `alpine-3.24` (Alpine Linux 3.24). A Region offers its own subset, and it changes: always list them |
 | GET | `/managed-services/flavors?engine=opensearch\|postgresql\|redis\|kafka&region_id=…` | both required. `{items: [ManagedServiceFlavor{id, engine, name, node_size_id, vcpus, ram_mb, usable_ram_mb, storage_gb_per_node, storage, node_price_monthly_cents, currency, available, unavailable_reason?}], node_counts: [{count, name, description}], node_count_rescalable, cluster_mode?}`. Redis also has `cluster_mode: {shard_counts: [3,5,7,9], replicas_per_shard: [0,1], description, shards_rescalable}` (4.9). A managed instance is `node_count` nodes of one flavor, chosen independently, and costs `node_price_monthly_cents` × `node_count`. Flavors: `eco-cpu-4c4g`, `eco-cpu-8c8g`, `eco-standard-8c16g`, `eco-ram-8c32g` (local NVMe, the size's disk) and, for PostgreSQL and OpenSearch, `eco-cpu-8-ceph`, `eco-cpu-16-ceph` (replicated Ceph, only where the Region has it). `usable_ram_mb`: Redis's maxmemory (70%), OpenSearch's heap (50%), PostgreSQL's RAM less ~1 GB for the node's own services. Node counts: 1 or 3 (odd: failover needs a majority). Only flavors sold in that Region are listed; `available` says whether it can run one now (the size in stock, Ceph). A flavor no longer sold is refused naming the one to use instead |
 
@@ -242,10 +242,13 @@ Create body:
   "ssh_key_ids": ["<sshKeyId>"],      // optional
   "network_id": "<networkId>",        // optional; default = the project's "default" network (10.0.0.0/24), created on first use
   "assign_public_ip": true,           // optional, default true
-  "root_disk_gb": 80,                 // optional, 10–2048; never below the size's disk_gb
   "user_data": "#cloud-config\n…"     // optional cloud-init: "#cloud-config…" or a "#!/bin/bash" script
 }
 ```
+
+A server's disk is its size's `disk_gb`. For more, pick a size that has it: some
+come with more disk for the same vCPUs and RAM. (`root_disk_gb` is still
+accepted; more than the size's disk is a `409` naming a size that has it.)
 
 `Server` fields:
 - `id`, `name`, `region_id`, `size_id`, `image_id`;
@@ -314,7 +317,7 @@ screen can't be copied; a text (serial) console is planned.
 A volume exists independently of servers (like EBS). Format and mount it
 yourself inside the VM (e.g. in `user_data`). Volumes need Ceph in the
 Region: where there is none (`fsn1-de` today), `POST …/volumes` answers
-`409` "not available in this Region". Use a bigger `root_disk_gb` instead.
+`409` "not available in this Region". Use a size with a bigger disk instead.
 
 ### 4.6 Networking
 
@@ -408,7 +411,7 @@ IPv4 for the lot, so the members need none.
 | POST | `…/buckets` | `{"name": "zapride-uploads", "region_id": "fsn1-de"}` (3–42 chars, `[a-z0-9-]`) → `201` |
 | POST | `…/buckets/{bucketId}/credentials` | → `{endpoint_url, access_key_id, secret_access_key}`: **secret shown once**; call again to mint another pair |
 | GET | `…/buckets/{bucketId}` | one bucket, with `tier_id`, `max_bytes`, `max_objects` (its tier's quota: writes beyond it fail) |
-| POST | `…/buckets/{bucketId}/tier` | `{"tier_id": "large"}` → the bucket, at once. `409` below what it already stores, or over the project's bucket storage limit. `POST …/buckets` takes `tier_id` too (default `standard`) |
+| POST | `…/buckets/{bucketId}/tier` | `{"tier_id": "large"}` → the bucket, at once. `409` below what it already stores, over the project's bucket storage limit, or when the Region has no room for it (the error names the largest that fits). `POST …/buckets` takes `tier_id` too (default: `standard`, or the largest the Region has room for) |
 | GET | `…/buckets/{bucketId}/objects?prefix=docs/&continuation_token=&limit=200` | one "folder": `{prefix, folders: ["docs/a/"], objects: [{key, size_bytes, last_modified, etag}], next_continuation_token?}` |
 | GET | `…/buckets/{bucketId}/object?key=docs/a.txt` | details: `{key, size_bytes, content_type, etag, last_modified, metadata}` |
 | DELETE | `…/buckets/{bucketId}/objects?key=…` or `?prefix=docs/` | one object, or a folder 1000 per call → `{deleted, truncated}` (call again while `truncated`) |
@@ -857,7 +860,7 @@ namespace on it, and images are `<host>/<registry>/<image>:<tag>`.
 | Method | Path | Body / notes |
 |---|---|---|
 | GET | `…/registries` | |
-| POST | `…/registries` | `{"name": "shop", "region_id": "fsn1-de"}` → `201` `{id, name, host, endpoint: "<host>/shop", …}`. Names: 3–32 chars `[a-z0-9-]`, **unique in the Region across all projects** (`409` if taken) |
+| POST | `…/registries` | `{"name": "shop", "region_id": "fsn1-de"}` → `201` `{id, name, host, endpoint: "<host>/shop", used_bytes, …}` (`used_bytes`: what its images hold, each layer once, counted every 5 minutes). Names: 3–32 chars `[a-z0-9-]`, **unique in the Region across all projects** (`409` if taken) |
 | GET | `…/registries/{registryId}` | |
 | GET | `…/registries/{registryId}/images` | `{"items": [{"name": "api", "image": "<host>/shop/api", "tags": [{"name": "v1", "digest": "sha256:…", "size_bytes": …}]}]}`, read from the registry itself |
 | DELETE | `…/registries/{registryId}/images?repository=api&tag=v1` | deletes the image that tag points to (other tags of the same digest go with it) |
@@ -865,6 +868,11 @@ namespace on it, and images are `<host>/<registry>/<image>:<tag>`.
 | GET | `…/registry-credentials` | robot logins, never with passwords |
 | POST | `…/registry-credentials` | `{"name": "ci", "region_id": "fsn1-de", "access": "pull" \| "push"}` → `201` `{username: "zcr-…", password, host}`. **Password shown once.** Valid for every registry of the project in that Region |
 | DELETE | `…/registry-credentials/{credentialId}` | revoke |
+
+A project's images may take 5 GB in all until its organization's first payment
+and 100 GB after it. Over that, a push is refused with the reason (`docker`
+prints it after `denied:`); pulls always work. Delete images you don't need, or
+ask support for more.
 
 Logging in (`docker`, `podman`, `buildah`, `crane`, containerd all work):
 - **With an API key:** any username, the key as the password:
@@ -914,7 +922,7 @@ How usage is billed:
   the GB) at the same object storage rate.
 - **Email**: 3,000 recipients a month free per organization, then $0.05 per
   1,000 (`/public/catalog` `email`). Platform mail is free.
-- Free: IPv6, private networks, firewall rules, the container registry, a
+- Free: IPv6, private networks, firewall rules, the container registry (4.11 has its size), a
   cluster's control plane, a running database's backups, and traffic.
 - Money is integer microdollars inside; balances and amounts are shown
   rounded down to the cent ($9.988889 is $9.98).
