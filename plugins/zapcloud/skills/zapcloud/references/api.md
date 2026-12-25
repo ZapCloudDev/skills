@@ -96,7 +96,7 @@ ZapCloud's side and names the reference; the details stay in ZapCloud's logs.
 | 404 | `not_found` | No such resource in this project. |
 | 409 | `already_exists` | Name taken: find the existing one instead. |
 | 409 | `failed_precondition` | Wrong state for the operation (e.g. kubeconfig before the cluster is `ready`, deleting an attached volume). Wait or fix order. |
-| 429 | `resource_exhausted` | Quota/capacity exhausted (e.g. no public IPv4 address free in the Region). |
+| 429 | `resource_exhausted` | Quota/capacity exhausted (e.g. no public IPv4 address free in the Region: a new database, Kubernetes cluster, load balancer or floating IP is then refused at once, nothing is created or charged). Don't retry in a loop: try later or use another Region. |
 | 503 | `unavailable` | Temporary backend problem. Retry with backoff (idempotent calls only). |
 
 **Retry policy:** retry `GET`s and `503`s with exponential backoff. Do **not**
