@@ -43,3 +43,7 @@ export ZAPCLOUD_API_KEY=zc_...        # never commit it
 | `plugins/zapcloud/skills/zapcloud/references/api.md` | The complete API guide and recipes (the source of truth for client projects) |
 | `plugins/zapcloud/skills/zapcloud/scripts/zc.py` | API helper: `python zc.py GET regions`, `POST ... key=value`, `wait ... active` |
 | `tests/test_zc.py` | `python tests/test_zc.py` |
+
+## License
+
+[MIT](LICENSE)

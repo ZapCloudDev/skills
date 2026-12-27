@@ -1,9 +1,10 @@
 {
   "name": "zapcloud",
   "description": "Use ZapCloud's API: VMs, Kubernetes, managed PostgreSQL/Redis/OpenSearch/Kafka, buckets, networking and email",
-  "version": "1.28.0",
+  "version": "1.28.1",
   "author": {
     "name": "ZapCloud"
   },
-  "homepage": "https://zapcloud.dev"
+  "homepage": "https://zapcloud.dev",
+  "license": "MIT"
 }
