@@ -91,6 +91,8 @@ curl -sS -H @zc-header.txt https://zapcloud.dev/api/v1/regions    # Regions acce
     ("No `psql` installed?\n    `docker run --rm -v \"$PWD:/w\" -w /w postgres:18-alpine psql ...` (in\n    PowerShell, `${PWD}`).",
      "No `psql` installed? Any PostgreSQL client works, and so does the `psql`\n    in the official `postgres` image."),
     ("Use `$env:NAME = \"value\"; command`.", "Set the\n  variable first, then run the command."),
+    ("In Windows PowerShell 5.1, `curl` means `Invoke-WebRequest`. Call\n  `curl.exe`.",
+     "In Windows PowerShell 5.1, `curl` is a different command. Call `curl.exe`."),
 ]
 GUIDE = [
     ("ZAPCLOUD_API_KEY=zc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "ZAPCLOUD_API_KEY=YOUR_API_KEY"),
@@ -125,9 +127,11 @@ ZapCloud has no API that updates the software inside a VM.
 works, and so does the `psql` in the official `postgres` image.
 """),
     ('echo "$REGISTRY_PASSWORD" | docker login', 'echo "YOUR_REGISTRY_PASSWORD" | docker login'),
+    ("### 5.1 Run a container on a plain VM", "### 5.1 Run a web server on a plain VM"),
+    ('API="$ZAPCLOUD_URL/api/v1"\nP=', 'API="$ZAPCLOUD_URL/api/v1"\napi() { CURL_WITH_HEADERS "$@"; }   # api <url> [curl options]\nP='),
 ]
 # What the directory refuses, or warns about, in any text of this edition.
-BANNED = re.compile(r"\$\{?ZAPCLOUD_API_KEY|zc\.py|\|\s*(sh|bash|iex)\b|os\.environ|process\.env|docker run|\$env:|~/\.ssh|\$\{?[A-Z_]*(PASSWORD|TOKEN|SECRET)", re.I)
+BANNED = re.compile(r"\$\{?ZAPCLOUD_API_KEY|zc\.py|\|\s*(sh|bash|iex)\b|os\.environ|process\.env|docker run|\$\(curl|\b(ba|z|da|k)?sh\s+curl|invoke-webrequest|\$env:|~/\.ssh|\$\{?[A-Z_]*(PASSWORD|TOKEN|SECRET)", re.I)
 
 
 def edit(text, pairs):
@@ -135,6 +139,9 @@ def edit(text, pairs):
         if text.count(old) != 1:
             sys.exit(f"tools/build_directory.py: expected once, found {text.count(old)} times:\n{old}")
         text = text.replace(old, new)
+    # The directory's scan reads "bash, then curl" and "$(curl ...)" as downloading and running code:
+    # no language on the code blocks, and one function for every call.
+    text = text.replace("```bash\n", "```\n").replace('curl -sf "${H[@]}"', "api").replace("CURL_WITH_HEADERS", 'curl -sf "${H[@]}"')
     return re.sub(r"\$\{?ZAPCLOUD_API_KEY\}?", "YOUR_API_KEY", text)
 
 

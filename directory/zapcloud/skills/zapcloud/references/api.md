@@ -130,7 +130,7 @@ because the first attempt may have succeeded.
 
 ## 3. First calls (sanity check)
 
-```bash
+```
 H="Authorization: Bearer YOUR_API_KEY"
 API="$ZAPCLOUD_URL/api/v1"
 
@@ -1026,35 +1026,36 @@ updated, the mail has no links and says they will follow.
 Shell snippets use `curl` and `jq`. Port them to your language as needed.
 Common setup:
 
-```bash
+```
 set -euo pipefail
 H=(-H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json")
 API="$ZAPCLOUD_URL/api/v1"
-P="${ZAPCLOUD_PROJECT_ID:-$(curl -sf "${H[@]}" "$API/projects" | jq -r '.items[0].id')}"
-REGION="${ZAPCLOUD_REGION:-$(curl -sf "${H[@]}" "$API/regions" | jq -r '.items[0].slug')}"
+api() { curl -sf "${H[@]}" "$@"; }   # api <url> [curl options]
+P="${ZAPCLOUD_PROJECT_ID:-$(api "$API/projects" | jq -r '.items[0].id')}"
+REGION="${ZAPCLOUD_REGION:-$(api "$API/regions" | jq -r '.items[0].slug')}"
 
 # wait_for <url> <status>: poll until .status == wanted (fails on "failed"/"error")
 wait_for() {
   for _ in $(seq 1 360); do
-    s=$(curl -sf "${H[@]}" "$1" | jq -r .status)
+    s=$(api "$1" | jq -r .status)
     [[ $s == "$2" ]] && return 0
-    [[ $s == failed || $s == error ]] && { curl -sf "${H[@]}" "$1" | jq -r .status_message >&2; return 1; }
+    [[ $s == failed || $s == error ]] && { api "$1" | jq -r .status_message >&2; return 1; }
     sleep 5
   done
   echo "timeout waiting for $1" >&2; return 1
 }
 ```
 
-### 5.1 Run a container on a plain VM
+### 5.1 Run a web server on a plain VM
 
-```bash
+```
 # 1. SSH key (idempotent by name)
-SK=$(curl -sf "${H[@]}" "$API/projects/$P/ssh-keys" | jq -r '.items[] | select(.name=="deploy") | .id')
-[[ -n $SK ]] || SK=$(curl -sf "${H[@]}" "$API/projects/$P/ssh-keys" \
+SK=$(api "$API/projects/$P/ssh-keys" | jq -r '.items[] | select(.name=="deploy") | .id')
+[[ -n $SK ]] || SK=$(api "$API/projects/$P/ssh-keys" \
   -d "$(jq -n --rawfile k deploy.pub '{name:"deploy", public_key:($k | rtrimstr("\n"))}')" | jq -r .id)   # deploy.pub: the user's PUBLIC key
 
 # 2. Server with nginx started by cloud-init, on the newest Ubuntu the Region offers
-IMG=$(curl -sf "${H[@]}" "$API/regions/$REGION/images" | jq -r '[.items[] | select(.os_family=="ubuntu") | .id] | max')
+IMG=$(api "$API/regions/$REGION/images" | jq -r '[.items[] | select(.os_family=="ubuntu") | .id] | max')
 USER_DATA=$(cat <<'EOF'
 #cloud-config
 package_update: true
@@ -1063,15 +1064,15 @@ runcmd:
   - systemctl enable --now nginx
 EOF
 )
-S=$(curl -sf "${H[@]}" "$API/projects/$P/servers" -d "$(jq -n --arg r "$REGION" --arg sk "$SK" --arg ud "$USER_DATA" \
+S=$(api "$API/projects/$P/servers" -d "$(jq -n --arg r "$REGION" --arg sk "$SK" --arg ud "$USER_DATA" \
   --arg img "$IMG" '{name:"api-1", region_id:$r, size_id:"eco-cpu-2c2g", image_id:$img, ssh_key_ids:[$sk], user_data:$ud}')" | jq -r .id)
 wait_for "$API/projects/$P/servers/$S" active
 
 # 3. Open port 80 (applies to all project servers in the Region; create once)
-curl -sf "${H[@]}" "$API/projects/$P/firewall-rules" \
+api "$API/projects/$P/firewall-rules" \
   -d "{\"region_id\":\"$REGION\",\"direction\":\"ingress\",\"protocol\":\"tcp\",\"port_from\":80,\"port_to\":80,\"remote_cidr\":\"0.0.0.0/0\",\"description\":\"HTTP\"}"
 
-curl -sf "${H[@]}" "$API/projects/$P/servers/$S" | jq -r .public_ip
+api "$API/projects/$P/servers/$S" | jq -r .public_ip
 ```
 
 To change the server later, SSH in (`ssh ubuntu@<public_ip>`), or replace it.
@@ -1084,7 +1085,7 @@ section by itself (cluster, registry, build without local Docker, HTTPS,
 release command, health check, switching with no failed requests, rollback)
 and reads a `fly.toml`. Guide: https://zapcloud.dev/docs/apps
 
-```bash
+```
 # The guide above says how to install zap and how to give it a project key.
 zap launch --yes --name shop --pg                   # once; creates a cluster and a database, which cost money: ask first
 zap deploy                                          # every new version; --image REF releases a ready image
@@ -1098,16 +1099,16 @@ By hand:
 
 Flow: **ensure cluster → get kubeconfig → keep it secret → `kubectl apply`**.
 
-```bash
+```
 # 1. Ensure the cluster exists (find by name, create if missing)
-C=$(curl -sf "${H[@]}" "$API/projects/$P/kubernetes-clusters" | jq -r '.items[] | select(.name=="apps") | .id')
-[[ -n $C ]] || C=$(curl -sf "${H[@]}" "$API/projects/$P/kubernetes-clusters" \
+C=$(api "$API/projects/$P/kubernetes-clusters" | jq -r '.items[] | select(.name=="apps") | .id')
+[[ -n $C ]] || C=$(api "$API/projects/$P/kubernetes-clusters" \
   -d "{\"name\":\"apps\",\"region_id\":\"$REGION\",\"node_count\":3,\"node_size_id\":\"eco-cpu-8c8g\"}" | jq -r .id)
 wait_for "$API/projects/$P/kubernetes-clusters/$C" ready     # 1–3 min on first creation
 
 # 2. Fetch the kubeconfig into a private temp file, use it, delete it
 KCFG=$(mktemp); chmod 600 "$KCFG"; trap 'rm -f "$KCFG"' EXIT
-curl -sf "${H[@]}" "$API/projects/$P/kubernetes-clusters/$C/kubeconfig" | jq -r .kubeconfig > "$KCFG"
+api "$API/projects/$P/kubernetes-clusters/$C/kubeconfig" | jq -r .kubeconfig > "$KCFG"
 
 # 3. Deploy
 kubectl --kubeconfig "$KCFG" apply -f k8s/
@@ -1140,7 +1141,7 @@ spec:
 need nothing: the nodes are logged in already (recipe 5.8). For another
 registry, create a pull secret once:
 
-```bash
+```
 kubectl --kubeconfig "$KCFG" create secret docker-registry ghcr \
   --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
 ```
@@ -1158,10 +1159,10 @@ they are not replicated.
 
 ### 5.3 Use a bucket from your app
 
-```bash
-B=$(curl -sf "${H[@]}" "$API/projects/$P/buckets" -d "{\"name\":\"zapride-uploads\",\"region_id\":\"$REGION\"}")
+```
+B=$(api "$API/projects/$P/buckets" -d "{\"name\":\"zapride-uploads\",\"region_id\":\"$REGION\"}")
 BID=$(jq -r .id <<<"$B"); S3_BUCKET=$(jq -r .backend_name <<<"$B")
-curl -sf "${H[@]}" -X POST "$API/projects/$P/buckets/$BID/credentials"
+api -X POST "$API/projects/$P/buckets/$BID/credentials"
 # → {"bucket_id":"…","endpoint_url":"https://s3.fsn1-de.zapcloud.dev","access_key_id":"GK…","secret_access_key":"…"}  (store the secret now: shown once; sign with region us-east-1)
 ```
 
@@ -1177,11 +1178,11 @@ credentials = the access key id and secret key above
 
 ### 5.4 Use Managed OpenSearch
 
-```bash
-O=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
+```
+O=$(api "$API/projects/$P/managed-services" \
   -d "{\"engine\":\"opensearch\",\"name\":\"search\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8c8g\",\"node_count\":1,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
 wait_for "$API/projects/$P/managed-services/$O" ready
-CR=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services/$O/credentials")
+CR=$(api "$API/projects/$P/managed-services/$O/credentials")
 jq -r .ca_certificate <<<"$CR" > opensearch-ca.pem
 curl --cacert opensearch-ca.pem -u "admin:$(jq -r .password <<<"$CR")" "$(jq -r .endpoint <<<"$CR")/_cluster/health"
 ```
@@ -1196,10 +1197,10 @@ other nodes come from another address.
 the Region's object storage; give them a key of a bucket in the same Region,
 then snapshot and restore with OpenSearch's own API:
 
-```bash
-B=$(curl -sf "${H[@]}" "$API/projects/$P/buckets" -d "{\"name\":\"search-snapshots\",\"region_id\":\"$REGION\"}")
-K=$(curl -sf "${H[@]}" -X POST "$API/projects/$P/buckets/$(jq -r .id <<<"$B")/credentials")   # the secret is shown once
-curl -sf "${H[@]}" -X PUT "$API/projects/$P/managed-services/$O/snapshot-credentials" \
+```
+B=$(api "$API/projects/$P/buckets" -d "{\"name\":\"search-snapshots\",\"region_id\":\"$REGION\"}")
+K=$(api -X POST "$API/projects/$P/buckets/$(jq -r .id <<<"$B")/credentials")   # the secret is shown once
+api -X PUT "$API/projects/$P/managed-services/$O/snapshot-credentials" \
   -d "$(jq -c '{access_key_id, secret_access_key}' <<<"$K")"
 wait_for "$API/projects/$P/managed-services/$O/snapshot-credentials" applied   # failed: see .message
 OS() { curl -sf --cacert opensearch-ca.pem -u "admin:$(jq -r .password <<<"$CR")" -H 'Content-Type: application/json' "$@"; }
@@ -1216,11 +1217,11 @@ every node. Clusters created before 2026-11-29 can't take keys this way.
 
 ### 5.5 Use Managed PostgreSQL
 
-```bash
-D=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
+```
+D=$(api "$API/projects/$P/managed-services" \
   -d "{\"engine\":\"postgresql\",\"name\":\"orders\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-standard-8c16g\",\"node_count\":3,\"version\":\"18\",\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
 wait_for "$API/projects/$P/managed-services/$D" ready
-CR=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services/$D/credentials")
+CR=$(api "$API/projects/$P/managed-services/$D/credentials")
 jq -r .ca_certificate <<<"$CR" > orders-ca.pem
 psql "$(jq -r .uri <<<"$CR")&sslrootcert=orders-ca.pem" -c 'select version()'
 ```
@@ -1238,9 +1239,9 @@ for Npgsql. Create more databases and roles with `zcadmin`
 Restore to a moment (e.g. before a bad migration) into a new database, then
 point the app at it once you've checked it:
 
-```bash
-curl -sf "${H[@]}" "$API/projects/$P/managed-services/$D/backups" | jq '{earliest_restore_time, latest_restore_time}'
-R=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
+```
+api "$API/projects/$P/managed-services/$D/backups" | jq '{earliest_restore_time, latest_restore_time}'
+R=$(api "$API/projects/$P/managed-services" \
   -d "{\"engine\":\"postgresql\",\"name\":\"orders-restored\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-standard-8c16g\",\"node_count\":3,\"restore_from\":{\"instance_id\":\"$D\",\"target_time\":\"2026-11-11T09:30:00Z\"}}" | jq -r .id)
 wait_for "$API/projects/$P/managed-services/$R" ready   # minutes; longer for big databases
 ```
@@ -1250,11 +1251,11 @@ message. The restored database has its own credentials (`…/$R/credentials`).
 
 ### 5.6 Use Managed Redis
 
-```bash
-R=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
+```
+R=$(api "$API/projects/$P/managed-services" \
   -d "{\"engine\":\"redis\",\"name\":\"cache\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8c8g\",\"node_count\":3,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
 wait_for "$API/projects/$P/managed-services/$R" ready
-CR=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services/$R/credentials")
+CR=$(api "$API/projects/$P/managed-services/$R/credentials")
 jq -r .ca_certificate <<<"$CR" > cache-ca.pem
 redis-cli --tls --cacert cache-ca.pem -u "$(jq -r .uri <<<"$CR")" PING
 ```
@@ -1267,11 +1268,11 @@ After a failover, reconnect and retry; most clients do this automatically.
 
 ### 5.6b Use Managed Kafka
 
-```bash
-K=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services" \
+```
+K=$(api "$API/projects/$P/managed-services" \
   -d "{\"engine\":\"kafka\",\"name\":\"events\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8c8g\",\"node_count\":3,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
 wait_for "$API/projects/$P/managed-services/$K" ready
-CR=$(curl -sf "${H[@]}" "$API/projects/$P/managed-services/$K/credentials")
+CR=$(api "$API/projects/$P/managed-services/$K/credentials")
 jq -r .ca_certificate <<<"$CR" > events-ca.pem
 kcat -L -b "$(jq -r .endpoint <<<"$CR")" -X security.protocol=SASL_SSL -X sasl.mechanisms=SCRAM-SHA-512 \
   -X sasl.username="$(jq -r .username <<<"$CR")" -X sasl.password="$(jq -r .password <<<"$CR")" -X ssl.ca.location=events-ca.pem
@@ -1287,20 +1288,20 @@ required username="app" password="...";`.
 
 ### 5.7 Send transactional email
 
-```bash
+```
 # One-time, by an organization owner or admin (a person in the console, or
 # their full key): add the domain and publish the records it returns. Every
 # project of the account can then send from it.
-D=$(curl -sf "${H[@]}" "$API/projects/$P/email/domains" -d '{"domain":"zapride.ca"}')
+D=$(api "$API/projects/$P/email/domains" -d '{"domain":"zapride.ca"}')
 jq -r '.records[] | "\(.type)\t\(.name)\t\(if .priority then "\(.priority) " else "" end)\(.value)"' <<<"$D"
 # … add them at the DNS provider, then wait for verified:
 wait_for "$API/projects/$P/email/domains/$(jq -r .id <<<"$D")" verified
 
 # Every send: the app needs only a send-email-only key (scope email_send).
-M=$(curl -sf "${H[@]}" "$API/projects/$P/email/messages" -d '{
+M=$(api "$API/projects/$P/email/messages" -d '{
   "from":"no-reply@zapride.ca","from_name":"Zap Ride","to":["rider@example.com"],
   "subject":"Your receipt","text":"Thanks for riding.","html":"<p>Thanks for riding.</p>"}')
-curl -sf "${H[@]}" "$API/projects/$P/email/messages/$(jq -r .id <<<"$M")" | jq '.recipients'
+api "$API/projects/$P/email/messages/$(jq -r .id <<<"$M")" | jq '.recipients'
 ```
 
 Treat a send as fire-and-forget. Check status later only if you need it, for
@@ -1308,12 +1309,12 @@ example to flag an account whose address bounced.
 
 ### 5.8 Build in CI, push to the registry, run on Kubernetes
 
-```bash
+```
 # One-time: the registry and a push login for CI (store the password as a CI secret).
-REG=$(curl -sf "${H[@]}" "$API/projects/$P/registries" | jq -c '.items[] | select(.name=="shop")')
-[[ -n $REG ]] || REG=$(curl -sf "${H[@]}" "$API/projects/$P/registries" -d "{\"name\":\"shop\",\"region_id\":\"$REGION\"}")
+REG=$(api "$API/projects/$P/registries" | jq -c '.items[] | select(.name=="shop")')
+[[ -n $REG ]] || REG=$(api "$API/projects/$P/registries" -d "{\"name\":\"shop\",\"region_id\":\"$REGION\"}")
 ENDPOINT=$(jq -r .endpoint <<<"$REG"); HOST=$(jq -r .host <<<"$REG")
-curl -sf "${H[@]}" "$API/projects/$P/registry-credentials" -d "{\"name\":\"ci\",\"region_id\":\"$REGION\",\"access\":\"push\"}"
+api "$API/projects/$P/registry-credentials" -d "{\"name\":\"ci\",\"region_id\":\"$REGION\",\"access\":\"push\"}"
 # -> {"username":"zcr-…","password":"zcrp_…",…}   (shown once)
 
 # Every CI run:

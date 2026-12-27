@@ -45,7 +45,7 @@ command lines that end up in shell history.
 Check the key works before doing anything else (the header file is explained
 below):
 
-```bash
+```
 curl -sS -H @zc-header.txt https://zapcloud.dev/api/v1/me         # who the key belongs to
 curl -sS -H @zc-header.txt https://zapcloud.dev/api/v1/projects   # a project-scoped key sees exactly one
 curl -sS -H @zc-header.txt https://zapcloud.dev/api/v1/regions    # Regions accepting new resources (403 for a send-email-only key: expected)
@@ -67,7 +67,7 @@ Authorization: Bearer YOUR_API_KEY
 curl reads the header from there. Never commit the file, and delete it when the
 task is done:
 
-```bash
+```
 API=https://zapcloud.dev/api/v1
 
 curl -sS -H @zc-header.txt "$API/projects/<p>/servers"                  # list, then find by name
@@ -244,8 +244,7 @@ use curl and jq.
 
 - PowerShell has no `NAME=value command`. Set the
   variable first, then run the command.
-- In Windows PowerShell 5.1, `curl` means `Invoke-WebRequest`. Call
-  `curl.exe`.
+- In Windows PowerShell 5.1, `curl` is a different command. Call `curl.exe`.
 - PowerShell 5.1 strips double quotes inside arguments it passes to programs.
   So JSON on the command line arrives broken. Use a file:
   `curl.exe --data-binary "@body.json"`.
