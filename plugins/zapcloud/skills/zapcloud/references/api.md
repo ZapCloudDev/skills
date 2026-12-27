@@ -72,7 +72,7 @@ deployments against production.
 | Async | Creating/deleting infrastructure returns `202 Accepted` with the resource in a transitional status (`building`, `creating`, `pending`, `deleting`). **Poll** `GET` on the resource until it reaches a final status. Suggested: every 5 s; VMs take ~1–2 min, Kubernetes ~1–3 min, managed services ~3–10 min. |
 | Names | Most names are DNS labels: lowercase letters, digits, `-`, starting and ending alphanumeric. A bad server, network, cluster or managed-service name → `400 invalid_argument` whose message says exactly what's wrong (e.g. `name can't contain "_": use only lowercase letters, digits and hyphens`); a network can't be called `default`. Names are unique per project (per Region for servers, networks and buckets). A duplicate name → `409 already_exists`. Use this for idempotency: *list → find by name → create if missing*. |
 | Secrets in responses | API key secrets, bucket secret keys: shown **once** at creation. Kubeconfigs and managed-service credentials: re-fetchable at any time. |
-| Rate limits | 1,200 API requests per minute per API key (a console session: per user). Past it: `429` with `code: rate_limited` and a `Retry-After` header (seconds): wait that long, then retry. Poll at most once per resource every few seconds. |
+| Rate limits | 1,200 API requests per minute per API key (a console session: per user). Past it: `429` with `code: rate_limited` and a `Retry-After` header (seconds): wait that long, then retry. Requests with a wrong API key: 60 per minute per client address, then the same `429`. Poll at most once per resource every few seconds. |
 
 ### Errors
 
@@ -97,7 +97,7 @@ ZapCloud's side and names the reference; the details stay in ZapCloud's logs.
 | 409 | `already_exists` | Name taken: find the existing one instead. |
 | 409 | `failed_precondition` | Wrong state for the operation (e.g. kubeconfig before the cluster is `ready`, deleting an attached volume). Wait or fix order. |
 | 429 | `resource_exhausted` | Quota/capacity exhausted (e.g. no public IPv4 address free in the Region: a new database, Kubernetes cluster, load balancer or floating IP is then refused at once, nothing is created or charged). Don't retry in a loop: try later or use another Region. |
-| 503 | `unavailable` | Temporary backend problem. Retry with backoff (idempotent calls only). |
+| 503 | `unavailable` | Temporary backend problem; also when a valid key or session could not be checked just now (only `401` means the key is wrong). Retry with backoff (idempotent calls only). |
 
 **Retry policy:** retry `GET`s and `503`s with exponential backoff. Do **not**
 blindly retry a `POST` that timed out. Look up the resource by name first,
