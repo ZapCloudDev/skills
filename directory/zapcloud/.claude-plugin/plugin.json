@@ -1,0 +1,27 @@
+{
+  "name": "zapcloud",
+  "displayName": "ZAP CLOUD",
+  "description": "Create and manage servers, databases, Kubernetes, storage and email on ZAP CLOUD, a public cloud in Canada and Germany.",
+  "version": "1.28.3",
+  "author": {
+    "name": "ZAP CLOUD",
+    "email": "admin@zapcloud.dev",
+    "url": "https://zapcloud.dev"
+  },
+  "homepage": "https://zapcloud.dev",
+  "repository": "https://github.com/ZapCloudDev/skills",
+  "license": "MIT",
+  "keywords": [
+    "cloud",
+    "servers",
+    "postgresql",
+    "kubernetes",
+    "s3",
+    "deployment"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://zapcloud.dev/docs",
+  "supportUrl": "https://zapcloud.dev/contact",
+  "privacyPolicyUrl": "https://zapcloud.dev/privacy",
+  "termsOfServiceUrl": "https://zapcloud.dev/terms"
+}

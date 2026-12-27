@@ -42,7 +42,8 @@ export ZAPCLOUD_API_KEY=zc_...        # never commit it
 | `plugins/zapcloud/skills/zapcloud/SKILL.md` | How to work with ZapCloud safely: discovery, idempotency, async operations, costs, secrets, errors, connecting |
 | `plugins/zapcloud/skills/zapcloud/references/api.md` | The complete API guide and recipes (the source of truth for client projects) |
 | `plugins/zapcloud/skills/zapcloud/scripts/zc.py` | API helper: `python zc.py GET regions`, `POST ... key=value`, `wait ... active` |
-| `tests/test_zc.py` | `python tests/test_zc.py` |
+| `directory/zapcloud` | The edition for Claude's plugin directory: no scripts. Built by `python tools/build_directory.py`: run it after every change to the skill |
+| `tests/` | `python tests/test_zc.py`, `python tests/test_directory.py` |
 
 ## License
 
