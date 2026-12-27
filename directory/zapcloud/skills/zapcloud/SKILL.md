@@ -11,7 +11,7 @@ Germany) and never moves between Regions. You
 drive it with one REST API, `https://zapcloud.dev/api/v1`, and an API key.
 People use the console at the same address.
 
-The full API, with every field, status and recipe, is in
+The full API, with every field and status, is in
 `references/api.md`. Read the section for the resource you are about to touch
 before writing code against it. This file covers how to work with the API
 safely.
@@ -185,14 +185,6 @@ use curl and jq.
   the same direction, protocol and ports there. Inbound traffic is denied
   except SSH (22) and ICMP, so add a rule for each port you serve. Outbound
   traffic is open.
-- **An app with a Dockerfile** (or a `fly.toml`): `zap launch` once, then
-  `zap deploy` (https://zapcloud.dev/docs/apps, recipe 5.2). Prefer it to
-  writing Kubernetes manifests or a script of your own. `zap launch` creates a
-  cluster that costs money: confirm first.
-- **Infrastructure as code:** the provider for Terraform and OpenTofu,
-  `source = "zapcloud.dev/zapcloud/zapcloud"`, with the key set as its guide
-  shows (https://zapcloud.dev/docs/terraform). Use it when the project
-  already has `.tf` files, or the user asks for it.
 - **Kubernetes.** `GET kubernetes-clusters/<id>/kubeconfig` gives a
   cluster-admin kubeconfig. Write it to a `0600` temp file, use it with
   `kubectl --kubeconfig`, then delete it.
@@ -207,8 +199,7 @@ use curl and jq.
   - For PostgreSQL, put the CA inside the URI:
     `psql '<uri>&sslrootcert=ca.pem' -c 'select 1'`. That form works in every
     shell, and `PGSSLROOTCERT=...` does not work in PowerShell.
-  - No `psql` installed? Any PostgreSQL client works, and so does the `psql`
-    in the official `postgres` image.
+  - Any PostgreSQL client works.
   - Set `allowed_cidr` to the callers' public IP addresses rather than
     `0.0.0.0/0`. For VMs without a public IPv4, allow their network with
     `allowed_network_id` (a private range in `allowed_cidr` never matches);
@@ -220,7 +211,7 @@ use curl and jq.
     between transactions; use `uri` for migrations). `replication_durability`
     (`async`, `preferred`, `required`) decides whether a failover can lose
     the last commits. Backups and point-in-time restore are automatic
-    (7 days): §4.9 and recipe §5.5.
+    (7 days): §4.9.
 - **Buckets.** In the S3 client:
   - use the bucket's `backend_name`, not its `name`;
   - path-style addressing, region `us-east-1`;
@@ -255,13 +246,13 @@ use curl and jq.
 |---|---|
 | Field names, list format, timestamps, roles, errors | §2 |
 | Sizes, images, managed flavors | §4.2 |
-| VMs, SSH keys, volumes | §4.3–4.5, recipe §5.1 |
+| VMs, SSH keys, volumes | §4.3–4.5 |
 | Networks, floating IPs, firewall | §4.6 |
-| Buckets | §4.7, recipe §5.3 |
-| Kubernetes | §4.8, recipe §5.2 |
-| PostgreSQL / Redis / OpenSearch / Kafka | §4.9, recipes §5.4–5.6b |
-| Email | §4.10, recipe §5.7 |
-| Container registry, CI build and deploy | §4.11, recipe §5.8 |
+| Buckets | §4.7 |
+| Kubernetes | §4.8 |
+| PostgreSQL / Redis / OpenSearch / Kafka | §4.9 |
+| Email | §4.10 |
+| Container registry, CI build and deploy | §4.11 |
 | Metrics of a VM, bucket, database or cluster | §4.12 |
 | Projects, members, API keys (user only) | §4.1 |
 | Where each secret belongs | §6 |

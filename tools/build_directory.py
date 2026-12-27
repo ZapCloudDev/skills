@@ -1,7 +1,9 @@
 """Builds directory/zapcloud, the edition for Claude's plugin directory, from plugins/zapcloud.
 
-The directory takes no scripts, no download-and-run commands and nothing that reads a
-credential from the user's machine. Everything else is the same text.
+The directory takes no scripts, nothing that reads a credential from the user's machine, and
+nothing that makes Claude fetch a program or instructions from outside the plugin. So this
+edition is the rules for calling the API and the API reference: no zap, no Terraform, no
+recipes. Everything else is the same text.
 
     python tools/build_directory.py           # write it (after any change to the skill)
     python tools/build_directory.py --check   # exit 1 if it is out of date
@@ -84,54 +86,39 @@ curl -sS -H @zc-header.txt https://zapcloud.dev/api/v1/regions    # Regions acce
     ("Poll with `zc.py wait`.", "Poll the resource every\n   5 seconds or so, until its status is final or a delete answers `404`."),
     ("`generate:=true`", "`\"generate\": true`"),
     ("`assign_public_ip:=false`", "`\"assign_public_ip\": false`"),
-    ("with `ZAPCLOUD_API_KEY` in the\n  environment (https://zapcloud.dev/docs/terraform)",
-     "with the key set as its guide\n  shows (https://zapcloud.dev/docs/terraform)"),
     ("Use `zc.py`'s `key[]=value`,\n  or a file (`@body.json`, `curl.exe --data-binary \"@body.json\"`).",
      "Use a file:\n  `curl.exe --data-binary \"@body.json\"`."),
     ("No `psql` installed?\n    `docker run --rm -v \"$PWD:/w\" -w /w postgres:18-alpine psql ...` (in\n    PowerShell, `${PWD}`).",
-     "No `psql` installed? Any PostgreSQL client works, and so does the `psql`\n    in the official `postgres` image."),
+     "Any PostgreSQL client works."),
+    ("with every field, status and recipe, is in", "with every field and status, is in"),
+    ("§4.9 and recipe §5.5", "§4.9"),
     ("Use `$env:NAME = \"value\"; command`.", "Set the\n  variable first, then run the command."),
     ("In Windows PowerShell 5.1, `curl` means `Invoke-WebRequest`. Call\n  `curl.exe`.",
      "In Windows PowerShell 5.1, `curl` is a different command. Call `curl.exe`."),
 ]
 GUIDE = [
+    ("authenticate, which APIs exist, how they behave, and step-by-step recipes for\n"
+     "the common jobs (run a VM, run containers on Managed Kubernetes, store files\n"
+     "in S3, use Managed OpenSearch, PostgreSQL, Redis and Kafka, send transactional\n"
+     "email). It is the reference of the `zapcloud` skill and the only ZapCloud\n"
+     "document you need. The newest copy is always at\n"
+     "https://git.zapride.ca/zap-cloud/skills.\n",
+     "authenticate, which APIs exist and how they behave. It is the reference of the\n`zapcloud` skill and the only document you need.\n"),
+    ("> Source of truth: ZapCloud's OpenAPI contract. This guide describes API\n> version `v1`.", "> This guide describes API version `v1`."),
+    ("[5 Recipes](#5-recipes) · ", ""),
     ("ZAPCLOUD_API_KEY=zc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "ZAPCLOUD_API_KEY=YOUR_API_KEY"),
-    ("curl -fsSL https://zapcloud.dev/install.sh | sh     # Windows: irm https://zapcloud.dev/install.ps1 | iex\n"
-     "export ZAPCLOUD_API_KEY=zc_...                      # a project key, as everywhere\n",
-     "# The guide above says how to install zap and how to give it a project key.\n"),
-    ("""  -d "$(jq -n --arg k "$(cat ~/.ssh/id_ed25519.pub)" '{name:"deploy", public_key:$k}')" | jq -r .id)
-
-# 2. Server with Docker + your container started by cloud-init, on the newest Ubuntu the Region offers
-""", """  -d "$(jq -n --rawfile k deploy.pub '{name:"deploy", public_key:($k | rtrimstr("\\n"))}')" | jq -r .id)   # deploy.pub: the user's PUBLIC key
-
-# 2. Server with nginx started by cloud-init, on the newest Ubuntu the Region offers
-"""),
-    ("""packages: [docker.io]
-runcmd:
-  - systemctl enable --now docker
-  - docker run -d --restart unless-stopped -p 80:8080 --name app ghcr.io/zapride/api:latest
-""", """packages: [nginx]
-runcmd:
-  - systemctl enable --now nginx
-"""),
-    ("""To update the app later, SSH in (`ssh ubuntu@<public_ip>`) and restart the
-container, or replace the server. ZapCloud has no "update the container" API
-for VMs.
-""", """To change the server later, SSH in (`ssh ubuntu@<public_ip>`), or replace it.
-ZapCloud has no API that updates the software inside a VM.
-"""),
-    ("""No `psql` installed? Use Docker:
-`docker run --rm -v "$PWD:/w" -w /w postgres:18-alpine psql '<uri>&sslrootcert=orders-ca.pem' -c 'select 1'`
-(`${PWD}` in PowerShell).
-""", """No `psql` installed? Any PostgreSQL client
-works, and so does the `psql` in the official `postgres` image.
-"""),
-    ('echo "$REGISTRY_PASSWORD" | docker login', 'echo "YOUR_REGISTRY_PASSWORD" | docker login'),
-    ("### 5.1 Run a container on a plain VM", "### 5.1 Run a web server on a plain VM"),
-    ('API="$ZAPCLOUD_URL/api/v1"\nP=', 'API="$ZAPCLOUD_URL/api/v1"\napi() { CURL_WITH_HEADERS "$@"; }   # api <url> [curl options]\nP='),
+    ("// optional cloud-init: \"#cloud-config…\" or a \"#!/bin/bash\" script", "// optional cloud-init for the new VM"),
+    ("`doas`, not `sudo`: `doas apk add curl`. It also has no curl or\n  bash until you add them (`apk add`), and runs OpenRC (`doas rc-service <name>\n  restart`), not systemd.",
+     "`doas`, not `sudo`, has no curl or bash at first, and runs OpenRC, not\n  systemd."),
+    ("start from another database's backups (5.5)", "start from another database's backups"),
+    ("snapshots to your bucket: 5.4)", "snapshots to your bucket)"),
+    ("(take your own snapshots: 5.4)", "(take your own snapshots)"),
+    ("**Apps.** What the `zap` CLI put on a cluster (recipe 5.2;\nhttps://zapcloud.dev/docs/apps), also in the console under Apps.\n"
+     "New versions come from `zap deploy`\nonly: this API has no code to build.",
+     "**Apps.** The apps people deployed to a cluster, also in the console under Apps.\nThis API shows and manages them. It doesn't deploy new versions."),
 ]
 # What the directory refuses, or warns about, in any text of this edition.
-BANNED = re.compile(r"\$\{?ZAPCLOUD_API_KEY|zc\.py|\|\s*(sh|bash|iex)\b|os\.environ|process\.env|docker run|\$\(curl|\b(ba|z|da|k)?sh\s+curl|invoke-webrequest|\$env:|~/\.ssh|\$\{?[A-Z_]*(PASSWORD|TOKEN|SECRET)", re.I)
+BANNED = re.compile(r"\$\{?ZAPCLOUD_API_KEY|zc\.py|\|\s*(sh|bash|iex)\b|os\.environ|process\.env|docker run|\bzap (launch|deploy|status)|terraform|git\.zapride|openapi\.json|api-catalog|docs/apps|recipe|\$\(curl|\b(ba|z|da|k)?sh\s+curl|invoke-webrequest|\$env:|~/\.ssh|\$\{?[A-Z_]*(PASSWORD|TOKEN|SECRET)", re.I)
 
 
 def edit(text, pairs):
@@ -139,17 +126,25 @@ def edit(text, pairs):
         if text.count(old) != 1:
             sys.exit(f"tools/build_directory.py: expected once, found {text.count(old)} times:\n{old}")
         text = text.replace(old, new)
-    # The directory's scan reads "bash, then curl" and "$(curl ...)" as downloading and running code:
-    # no language on the code blocks, and one function for every call.
-    text = text.replace("```bash\n", "```\n").replace('curl -sf "${H[@]}"', "api").replace("CURL_WITH_HEADERS", 'curl -sf "${H[@]}"')
+    text = text.replace("```bash\n", "```\n")  # "bash" right before a curl line reads as running a download
     return re.sub(r"\$\{?ZAPCLOUD_API_KEY\}?", "YOUR_API_KEY", text)
+
+
+def cut(text, start, end):
+    """Without the part from start up to (not including) end."""
+    a = text.index(start)
+    return text[:a] + text[text.index(end, a):]
 
 
 def build():
     skill = (SRC / "skills/zapcloud/SKILL.md").read_text(encoding="utf-8")
     start, end = skill.index("## Calling the API: `scripts/zc.py`"), skill.index("## Rules that keep you out of trouble")
     skill = skill[:start] + CALLING + skill[end:]
+    skill = cut(skill, "- **An app with a Dockerfile**", "- **Kubernetes.** `GET kubernetes-clusters")
+    skill = re.sub(r"(§[^|\n]*), recipes? §[^|\n]*? \|", r"\1 |", skill)
     guide = (SRC / "skills/zapcloud/references/api.md").read_text(encoding="utf-8")
+    guide = cut(guide, "### 4.15 Investor memo request", "## 6. Handling secrets")
+    guide = re.sub(r"(?m)^.*(openapi\.json|/public/investor-).*\n", "", guide)  # one table row, two quick-reference lines
     main = json.loads((SRC / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
     manifest = {
         "name": main["name"],

@@ -1,15 +1,10 @@
 # ZapCloud API guide
 
 Everything a project needs to use ZapCloud programmatically: how to
-authenticate, which APIs exist, how they behave, and step-by-step recipes for
-the common jobs (run a VM, run containers on Managed Kubernetes, store files
-in S3, use Managed OpenSearch, PostgreSQL, Redis and Kafka, send transactional
-email). It is the reference of the `zapcloud` skill and the only ZapCloud
-document you need. The newest copy is always at
-https://git.zapride.ca/zap-cloud/skills.
+authenticate, which APIs exist and how they behave. It is the reference of the
+`zapcloud` skill and the only document you need.
 
-> Source of truth: ZapCloud's OpenAPI contract. This guide describes API
-> version `v1`.
+> This guide describes API version `v1`.
 
 **Contents:** [1 Configuration](#1-configuration) ·
 [2 Conventions and errors](#2-conventions-read-once-applies-everywhere) ·
@@ -17,7 +12,7 @@ https://git.zapride.ca/zap-cloud/skills.
 [4 API reference](#4-api-reference) (4.1 identity · 4.2 catalog · 4.3 SSH keys ·
 4.4 servers · 4.5 volumes · 4.6 networking · 4.7 buckets · 4.8 Kubernetes ·
 4.9 managed data services · 4.10 email · 4.11 container registry · 4.12 billing · 4.13 metrics) ·
-[5 Recipes](#5-recipes) · [6 Secrets](#6-handling-secrets) ·
+[6 Secrets](#6-handling-secrets) ·
 [7 Automate vs. by hand](#7-what-to-automate-vs-do-by-hand) ·
 [8 Limits](#8-limits-and-not-yet-supported-v1) · [9 Quick reference](#9-quick-reference)
 
@@ -186,7 +181,6 @@ the console (section 7).
 | GET | `/regions/{regionIdOrSlug}/sizes` | `Size{id, name, vcpus, ram_mb, disk_gb, price_monthly_cents, currency, family, available, list_price_monthly_cents?, max_per_org?}`: shared-vCPU families `eco-cpu` (1 GB RAM per vCPU), `eco-standard` (2 GB) and `eco-ram` (4 GB), named `<family>-<vCPU>c<RAM>g` (e.g. `eco-cpu-4c4g` = 4 shared vCPU / 4 GB / 20 GB disk; 1 to 8 vCPU: **at most 8 shared vCPU per VM**), and, in some Regions (bhs1-ca), **dedicated CPU** `ded-cpu-N` (N = 2, 4, 8; 4 GB RAM per vCPU): each vCPU is a host thread of its own, whole cores, never shared with another VM (steady CPU-bound work); a dedicated vCPU is priced as `dedicated_vcpu_weight` shared ones (the Region's rates; 4 today, so `ded-cpu-2` costs what it did). The old names (`eco-cpu-2`, `eco-standard-4`, ...) were retired on 2026-12-04 and are refused with their replacement in the message: same RAM and disk, twice the vCPU. `/public/catalog`'s `families[].cpu` is `shared` or `dedicated`. Prices are monthly in **USD**, computed from the Region's unit rates (a vCPU, a GB of RAM, 10 GB of SSD; see `/public/catalog`), billed by the started hour: each hour (counted from the resource's start; 10 minutes is a full hour) costs the monthly price / 720 in microdollars, rounded down, and a resource never costs more than its monthly price in a month. A public IPv4 (every floating IP, including a VM's own) is billed on top. `list_price_monthly_cents` is there when a size sells for less than its unit rates come to: you pay `price_monthly_cents`. **`max_per_org`** (today `eco-cpu-1c1g`: 3) is the most VMs of that size your organization may have, all projects and Regions together, stopped ones too; one more, or a resize to it, is refused (`409`), and it can't be a Kubernetes node. `available: false` = sold out in that Region right now (creating one returns 409). Sizes differ per Region; always list them. A size no longer sold is refused (400) with the size to use instead in the message; there is no alias, so update the name. |
 | GET | `/public/catalog` | **No sign-in.** `{currency: "USD", families, regions: [{id, slug, display_name, rates: {vcpu_cents, ram_gb_cents, ssd_10gb_cents, ipv4_cents, object_storage_gb_micros, dedicated_vcpu_weight, managed_multiplier_pct}, sizes: [Size]}], email: {free_per_month, cents_per_1000}}`: every Region's sizes and prices. A size costs vCPUs × `vcpu_cents` (a dedicated vCPU counts as `dedicated_vcpu_weight` vCPUs) + RAM GB × `ram_gb_cents` + disk GB × `ssd_10gb_cents` / 10 (to the cent); a managed node the same for its size and storage × the engine's percent (150 = 1.5x). Object storage is `object_storage_gb_micros` per GB stored a month (7500 = $0.0075), with no transfer or request fees; email is `free_per_month` recipients free per organization, then `cents_per_1000`. Prices can change (from a stated time, for running resources too): read them, don't hard-code |
 | GET | `/public/uptime` | **No sign-in.** `{services: [{service, region, region_name, state, days: [{day, measured_minutes, down_minutes}]}]}`: the measured uptime behind zapcloud.dev/status, at most 90 UTC days, checked every minute. `service` is `website`, `api`, `signin` or `email` (no `region`), or per Region `servers`, `network`, `object_storage`, `registry` or `control` (creating and changing resources). `state` now: `operational`, `degraded`, `down` or `not_measured`. Uptime = 1 - down / measured |
-| GET | `/public/openapi.json` | **No sign-in.** This API's OpenAPI 3 document as JSON, tenant endpoints only (no admin, browser sign-in or investor-form paths): generate a client from it, or let an agent read it. It is also listed in `https://zapcloud.dev/.well-known/api-catalog` |
 | GET | `/regions/{regionIdOrSlug}/bucket-tiers` | `[{id, name, max_bytes, max_objects, available, price_monthly_cents, currency}]`: a bucket's size caps (`small` 50 GB, `standard` 250 GB, `large` 1 TB, `large-2tb` 2 TB, `xlarge` 5 TB). `available`: the Region has room for one now. `price_monthly_cents` is 0: storage is billed per GB stored, not by the cap |
 | GET | `/regions/{regionIdOrSlug}/images` | `Image{id, name, os_family, min_disk_gb, default_user}` (`default_user` is the SSH login, e.g. `ubuntu`). fsn1-de and bhs1-ca both offer `ubuntu-26.04` (Ubuntu 26.04 LTS), `ubuntu-24.04` (Ubuntu 24.04 LTS), `debian-13` (Debian 13), `rocky-9` (Rocky Linux 9) and `alpine-3.24` (Alpine Linux 3.24). A Region offers its own subset, and it changes: always list them |
 | GET | `/managed-services/flavors?engine=opensearch\|postgresql\|redis\|kafka&region_id=…` | both required. `{items: [ManagedServiceFlavor{id, engine, name, node_size_id, vcpus, ram_mb, usable_ram_mb, storage_gb_per_node, storage, node_price_monthly_cents, currency, available, unavailable_reason?}], node_counts: [{count, name, description}], node_count_rescalable, cluster_mode?}`. Redis also has `cluster_mode: {shard_counts: [3,5,7,9], replicas_per_shard: [0,1], description, shards_rescalable}` (4.9). A managed instance is `node_count` nodes of one flavor, chosen independently, and costs `node_price_monthly_cents` × `node_count`. Flavors: `eco-cpu-4c4g`, `eco-cpu-8c8g`, `eco-standard-8c16g`, `eco-ram-8c32g` (local NVMe, the size's disk) and, for PostgreSQL and OpenSearch, `eco-cpu-8-ceph`, `eco-cpu-16-ceph` (replicated Ceph, only where the Region has it). `usable_ram_mb`: Redis's maxmemory (70%), OpenSearch's heap (50%), PostgreSQL's RAM less ~1 GB for the node's own services. Node counts: 1 or 3 (odd: failover needs a majority). Only flavors sold in that Region are listed; `available` says whether it can run one now (the size in stock, Ceph). A flavor no longer sold is refused naming the one to use instead |
@@ -242,7 +236,7 @@ Create body:
   "ssh_key_ids": ["<sshKeyId>"],      // optional
   "network_id": "<networkId>",        // optional; default = the project's "default" network (10.0.0.0/24), created on first use
   "assign_public_ip": true,           // optional, default true
-  "user_data": "#cloud-config\n…"     // optional cloud-init: "#cloud-config…" or a "#!/bin/bash" script
+  "user_data": "#cloud-config\n…"     // optional cloud-init for the new VM
 }
 ```
 
@@ -281,9 +275,8 @@ snapshot later.
 - SSH login user = the image's default user: `ubuntu` on Ubuntu, `debian` on
   Debian, `rocky` on Rocky Linux, `alpine` on Alpine. The hostname is set to
   the server name.
-- Alpine has `doas`, not `sudo`: `doas apk add curl`. It also has no curl or
-  bash until you add them (`apk add`), and runs OpenRC (`doas rc-service <name>
-  restart`), not systemd.
+- Alpine has `doas`, not `sudo`, has no curl or bash at first, and runs OpenRC, not
+  systemd.
 - Your `user_data` runs *after* ZapCloud's own cloud-config (which sets the
   hostname and SSH keys, and turns SSH password login off: `ssh_pwauth: false`,
   which your own cloud-config can override). After both, ZapCloud's first-boot
@@ -508,10 +501,8 @@ What you get:
   - a cloud LoadBalancer or network-attached PersistentVolumes;
   - autoscaling, upgrades, or resizing after creation.
 
-**Apps.** What the `zap` CLI put on a cluster (recipe 5.2;
-https://zapcloud.dev/docs/apps), also in the console under Apps.
-New versions come from `zap deploy`
-only: this API has no code to build.
+**Apps.** The apps people deployed to a cluster, also in the console under Apps.
+This API shows and manages them. It doesn't deploy new versions.
 
 | Method | Path | Body / notes |
 |---|---|---|
@@ -565,7 +556,7 @@ Create body:
   "allowed_cidr": "203.0.113.0/24", // optional, public addresses that may reach the client port; default 0.0.0.0/0 (none with allowed_network_id): narrow it!
   "allowed_network_id": "…",        // optional, one of your networks in the Region (GET …/networks): its VMs may reach it, also those without a public IPv4; or a Kubernetes cluster's
   "replication_durability": "preferred", // optional, PostgreSQL with 3 nodes only (400 with 1); default preferred
-  "restore_from": {                 // optional, PostgreSQL: start from another database's backups (5.5)
+  "restore_from": {                 // optional, PostgreSQL: start from another database's backups
     "instance_id": "…",             //   same project, Region and major version; may be deleted (until backups_expire_at)
     "target_time": "2026-11-11T09:30:00Z" // optional; absent = the latest point. Inside the window from GET …/backups
   }
@@ -725,7 +716,7 @@ use the endpoint, and the firewall checks the address they come from:
   done, delete_attempts, last_error, started_at, joined_at, old_deleted_at}`.
   A standalone Redis's replacement starts empty.
 - **Not included yet:** managed backups for OpenSearch (take your own
-  snapshots to your bucket: 5.4) and Redis, major version
+  snapshots to your bucket) and Redis, major version
   upgrades (restore into a new instance of the
   new major), a pooled read-only endpoint, read-only endpoints for Redis
   replicas, OpenSearch Dashboards; switching a Redis between replication and
@@ -996,340 +987,6 @@ a limit you need raised, billing questions. Put the `request_id` (`zc-…`) of
 a failed call in the body. Don't open tickets for errors your request
 caused (4xx with a clear message): fix the request.
 
-### 4.15 Investor memo request (zapride.ca/investors)
-
-The form on zapride.ca/investors. **No sign-in**, and called from the
-browser: CORS answers only `https://zapride.ca` and `https://www.zapride.ca`
-(echoed in `Access-Control-Allow-Origin` with `Vary: Origin`; methods
-`POST, OPTIONS`, headers `Content-Type, Accept`, max age 600, no
-credentials); any other origin gets no CORS headers.
-
-| Method | Path | Notes |
-|---|---|---|
-| POST | `/public/investor-inquiries` | `{full_name (2-120, trimmed), work_email (≤ 254), profile_url (https://, ≤ 300: LinkedIn or the fund's site), investor_type: angel\|venture_capital\|strategic_partner, ticket_size: 10k_25k\|25k_100k\|100k_plus, accredited_investor: true, website: "" (honeypot), source: "zapride.ca/investors"}` with `Content-Type: application/json` → **202** `{id: "inq_…", status: "received"}` once stored. Unknown fields or a body over 8 KB → 400. A 400 is `{code: "invalid_request", error, request_id}` where `error` is a sentence for the person (show it as-is, e.g. "Enter a valid work email."). 429 `rate_limited`: more than 5 requests an IP an hour or 3 an email a day. 5xx: show a generic "try again". A non-empty `website` gets the same 202 and nothing happens. The same `work_email` again within 30 days returns the same `id` and resends the same mail and code |
-| GET | `/public/investor-docs/{token}/{document}` | The links in the mail (`document`: `memo` or `deck`), valid 14 days: a 302 to a 5-minute signed URL of the PDF; 404 once expired |
-
-After the 202, from a queue with retries (the call never waits on mail):
-the investor gets the Investor Memo and Pitch Deck links and a one-time
-**$50 USD sandbox credit code** (`INV-…`, 90 days, one organization, not
-convertible to cash), redeemed under Billing → Promo codes
-(`POST /organizations/{orgId}/billing/promo-codes`). While an organization
-on that credit has no payment method, creates and rescales are refused
-(409) beyond **4 nodes** (VMs, Kubernetes and database nodes together) or
-**4 GB RAM per node**; adding a payment method lifts it. The founder gets
-every submitted field. At most a set number of codes go out a day; past it
-the memo still goes out, without a code. While the documents are being
-updated, the mail has no links and says they will follow.
-
-## 5. Recipes
-
-Shell snippets use `curl` and `jq`. Port them to your language as needed.
-Common setup:
-
-```
-set -euo pipefail
-H=(-H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json")
-API="$ZAPCLOUD_URL/api/v1"
-api() { curl -sf "${H[@]}" "$@"; }   # api <url> [curl options]
-P="${ZAPCLOUD_PROJECT_ID:-$(api "$API/projects" | jq -r '.items[0].id')}"
-REGION="${ZAPCLOUD_REGION:-$(api "$API/regions" | jq -r '.items[0].slug')}"
-
-# wait_for <url> <status>: poll until .status == wanted (fails on "failed"/"error")
-wait_for() {
-  for _ in $(seq 1 360); do
-    s=$(api "$1" | jq -r .status)
-    [[ $s == "$2" ]] && return 0
-    [[ $s == failed || $s == error ]] && { api "$1" | jq -r .status_message >&2; return 1; }
-    sleep 5
-  done
-  echo "timeout waiting for $1" >&2; return 1
-}
-```
-
-### 5.1 Run a web server on a plain VM
-
-```
-# 1. SSH key (idempotent by name)
-SK=$(api "$API/projects/$P/ssh-keys" | jq -r '.items[] | select(.name=="deploy") | .id')
-[[ -n $SK ]] || SK=$(api "$API/projects/$P/ssh-keys" \
-  -d "$(jq -n --rawfile k deploy.pub '{name:"deploy", public_key:($k | rtrimstr("\n"))}')" | jq -r .id)   # deploy.pub: the user's PUBLIC key
-
-# 2. Server with nginx started by cloud-init, on the newest Ubuntu the Region offers
-IMG=$(api "$API/regions/$REGION/images" | jq -r '[.items[] | select(.os_family=="ubuntu") | .id] | max')
-USER_DATA=$(cat <<'EOF'
-#cloud-config
-package_update: true
-packages: [nginx]
-runcmd:
-  - systemctl enable --now nginx
-EOF
-)
-S=$(api "$API/projects/$P/servers" -d "$(jq -n --arg r "$REGION" --arg sk "$SK" --arg ud "$USER_DATA" \
-  --arg img "$IMG" '{name:"api-1", region_id:$r, size_id:"eco-cpu-2c2g", image_id:$img, ssh_key_ids:[$sk], user_data:$ud}')" | jq -r .id)
-wait_for "$API/projects/$P/servers/$S" active
-
-# 3. Open port 80 (applies to all project servers in the Region; create once)
-api "$API/projects/$P/firewall-rules" \
-  -d "{\"region_id\":\"$REGION\",\"direction\":\"ingress\",\"protocol\":\"tcp\",\"port_from\":80,\"port_to\":80,\"remote_cidr\":\"0.0.0.0/0\",\"description\":\"HTTP\"}"
-
-api "$API/projects/$P/servers/$S" | jq -r .public_ip
-```
-
-To change the server later, SSH in (`ssh ubuntu@<public_ip>`), or replace it.
-ZapCloud has no API that updates the software inside a VM.
-
-### 5.2 Deploy containers to Managed Kubernetes
-
-**For an app with a Dockerfile, use the `zap` CLI first**: it does all of this
-section by itself (cluster, registry, build without local Docker, HTTPS,
-release command, health check, switching with no failed requests, rollback)
-and reads a `fly.toml`. Guide: https://zapcloud.dev/docs/apps
-
-```
-# The guide above says how to install zap and how to give it a project key.
-zap launch --yes --name shop --pg                   # once; creates a cluster and a database, which cost money: ask first
-zap deploy                                          # every new version; --image REF releases a ready image
-zap status; zap logs -n 50; zap rollback
-printf %s "$VALUE" | zap secrets set NAME           # a value from stdin, not from the command line
-zap pg attach shop-db; zap redis create             # DATABASE_URL, REDIS_URL; one PostgreSQL server can serve several apps
-SOURCE_DATABASE_URL=postgres://... zap pg import --yes   # REPLACES the app's tables with another database's: ask first
-```
-
-By hand:
-
-Flow: **ensure cluster → get kubeconfig → keep it secret → `kubectl apply`**.
-
-```
-# 1. Ensure the cluster exists (find by name, create if missing)
-C=$(api "$API/projects/$P/kubernetes-clusters" | jq -r '.items[] | select(.name=="apps") | .id')
-[[ -n $C ]] || C=$(api "$API/projects/$P/kubernetes-clusters" \
-  -d "{\"name\":\"apps\",\"region_id\":\"$REGION\",\"node_count\":3,\"node_size_id\":\"eco-cpu-8c8g\"}" | jq -r .id)
-wait_for "$API/projects/$P/kubernetes-clusters/$C" ready     # 1–3 min on first creation
-
-# 2. Fetch the kubeconfig into a private temp file, use it, delete it
-KCFG=$(mktemp); chmod 600 "$KCFG"; trap 'rm -f "$KCFG"' EXIT
-api "$API/projects/$P/kubernetes-clusters/$C/kubeconfig" | jq -r .kubeconfig > "$KCFG"
-
-# 3. Deploy
-kubectl --kubeconfig "$KCFG" apply -f k8s/
-kubectl --kubeconfig "$KCFG" rollout status deploy/api
-```
-
-**Exposing HTTP(S) apps.** Do this once:
-1. Create the cluster with `"public_http": true`. For one made without it,
-   add firewall rules for TCP 80 and 443 in its Region (see 5.1, step 3).
-2. Point your DNS (e.g. `api.zapride.ca`) at the host part of the cluster's
-   `api_endpoint`.
-3. Create a standard `Ingress`. k3s's Traefik serves it on ports 80 and 443.
-4. For TLS, install cert-manager in the cluster, or proxy through Cloudflare.
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata: { name: api }
-spec:
-  rules:
-    - host: api.zapride.ca
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend: { service: { name: api, port: { number: 80 } } }
-```
-
-**Private images.** Images in the project's ZapCloud registry (same Region)
-need nothing: the nodes are logged in already (recipe 5.8). For another
-registry, create a pull secret once:
-
-```
-kubectl --kubeconfig "$KCFG" create secret docker-registry ghcr \
-  --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
-```
-
-Then reference it with `imagePullSecrets: [{name: ghcr}]`.
-
-**State.** Keep state out of the cluster where you can:
-- files go to a ZapCloud bucket (5.3);
-- search goes to Managed OpenSearch (5.4);
-- relational data goes to Managed PostgreSQL (5.5);
-- caches, sessions and queues go to Managed Redis (5.6).
-
-In-cluster PersistentVolumes live on a single node's disk (local-path), so
-they are not replicated.
-
-### 5.3 Use a bucket from your app
-
-```
-B=$(api "$API/projects/$P/buckets" -d "{\"name\":\"zapride-uploads\",\"region_id\":\"$REGION\"}")
-BID=$(jq -r .id <<<"$B"); S3_BUCKET=$(jq -r .backend_name <<<"$B")
-api -X POST "$API/projects/$P/buckets/$BID/credentials"
-# → {"bucket_id":"…","endpoint_url":"https://s3.fsn1-de.zapcloud.dev","access_key_id":"GK…","secret_access_key":"…"}  (store the secret now: shown once; sign with region us-east-1)
-```
-
-App config (AWS SDK style):
-
-```text
-endpoint = <endpoint_url>
-region = us-east-1
-force_path_style = true
-bucket = <backend_name>
-credentials = the access key id and secret key above
-```
-
-### 5.4 Use Managed OpenSearch
-
-```
-O=$(api "$API/projects/$P/managed-services" \
-  -d "{\"engine\":\"opensearch\",\"name\":\"search\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8c8g\",\"node_count\":1,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
-wait_for "$API/projects/$P/managed-services/$O" ready
-CR=$(api "$API/projects/$P/managed-services/$O/credentials")
-jq -r .ca_certificate <<<"$CR" > opensearch-ca.pem
-curl --cacert opensearch-ca.pem -u "admin:$(jq -r .password <<<"$CR")" "$(jq -r .endpoint <<<"$CR")/_cluster/health"
-```
-
-If your app runs in a ZapCloud Kubernetes cluster in the same Region, allow
-the cluster: `allowed_network_id` = the id of the network whose `used_by` is
-`"Kubernetes cluster <name>"` (`GET …/networks`). It covers the pods on every
-node. Allowing only the cluster's public IP covers node 0 alone: pods on the
-other nodes come from another address.
-
-**Snapshots to your own bucket.** The nodes have `repository-s3`, pointed at
-the Region's object storage; give them a key of a bucket in the same Region,
-then snapshot and restore with OpenSearch's own API:
-
-```
-B=$(api "$API/projects/$P/buckets" -d "{\"name\":\"search-snapshots\",\"region_id\":\"$REGION\"}")
-K=$(api -X POST "$API/projects/$P/buckets/$(jq -r .id <<<"$B")/credentials")   # the secret is shown once
-api -X PUT "$API/projects/$P/managed-services/$O/snapshot-credentials" \
-  -d "$(jq -c '{access_key_id, secret_access_key}' <<<"$K")"
-wait_for "$API/projects/$P/managed-services/$O/snapshot-credentials" applied   # failed: see .message
-OS() { curl -sf --cacert opensearch-ca.pem -u "admin:$(jq -r .password <<<"$CR")" -H 'Content-Type: application/json' "$@"; }
-E=$(jq -r .endpoint <<<"$CR")
-# settings.bucket is the bucket's backend_name (from the bucket), not its short name
-OS -X PUT "$E/_snapshot/backups" -d "{\"type\":\"s3\",\"settings\":{\"bucket\":\"$(jq -r .backend_name <<<"$B")\",\"base_path\":\"search\"}}"
-OS -X PUT "$E/_snapshot/backups/nightly-1?wait_for_completion=true"
-OS -X POST "$E/_snapshot/backups/nightly-1/_restore" -d '{"indices":"products","rename_pattern":"(.+)","rename_replacement":"restored-$1"}'
-```
-
-Snapshots are billed as object storage in your bucket. To rotate the key, mint
-a new pair and `PUT` again; `DELETE …/snapshot-credentials` removes it from
-every node. Clusters created before 2026-11-29 can't take keys this way.
-
-### 5.5 Use Managed PostgreSQL
-
-```
-D=$(api "$API/projects/$P/managed-services" \
-  -d "{\"engine\":\"postgresql\",\"name\":\"orders\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-standard-8c16g\",\"node_count\":3,\"version\":\"18\",\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
-wait_for "$API/projects/$P/managed-services/$D" ready
-CR=$(api "$API/projects/$P/managed-services/$D/credentials")
-jq -r .ca_certificate <<<"$CR" > orders-ca.pem
-psql "$(jq -r .uri <<<"$CR")&sslrootcert=orders-ca.pem" -c 'select version()'
-```
-
-The CA path goes inside the URI (`&sslrootcert=`), so the same command works
-in bash, zsh and PowerShell. No `psql` installed? Any PostgreSQL client
-works, and so does the `psql` in the official `postgres` image.
-
-App config: `DATABASE_URL=<uri>` plus the CA file, e.g.
-`<uri>&sslrootcert=/run/secrets/orders-ca.pem` for libpq-based drivers,
-`ssl: { ca }` for node-postgres, `Root Certificate=…;SSL Mode=VerifyFull`
-for Npgsql. Create more databases and roles with `zcadmin`
-(`CREATE DATABASE …`, `CREATE ROLE … LOGIN PASSWORD …`).
-
-Restore to a moment (e.g. before a bad migration) into a new database, then
-point the app at it once you've checked it:
-
-```
-api "$API/projects/$P/managed-services/$D/backups" | jq '{earliest_restore_time, latest_restore_time}'
-R=$(api "$API/projects/$P/managed-services" \
-  -d "{\"engine\":\"postgresql\",\"name\":\"orders-restored\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-standard-8c16g\",\"node_count\":3,\"restore_from\":{\"instance_id\":\"$D\",\"target_time\":\"2026-11-11T09:30:00Z\"}}" | jq -r .id)
-wait_for "$API/projects/$P/managed-services/$R" ready   # minutes; longer for big databases
-```
-
-A target outside the window is refused with `400` and the window in the
-message. The restored database has its own credentials (`…/$R/credentials`).
-
-### 5.6 Use Managed Redis
-
-```
-R=$(api "$API/projects/$P/managed-services" \
-  -d "{\"engine\":\"redis\",\"name\":\"cache\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8c8g\",\"node_count\":3,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
-wait_for "$API/projects/$P/managed-services/$R" ready
-CR=$(api "$API/projects/$P/managed-services/$R/credentials")
-jq -r .ca_certificate <<<"$CR" > cache-ca.pem
-redis-cli --tls --cacert cache-ca.pem -u "$(jq -r .uri <<<"$CR")" PING
-```
-
-App config: `REDIS_URL=<uri>` (`rediss://`, so TLS is on) plus the CA
-file. Data is persisted (AOF, fsync every second) and memory is capped at
-~70% of the node's RAM with `noeviction`: writes fail with an OOM error
-when full rather than silently dropping keys, so set TTLs on cache entries.
-After a failover, reconnect and retry; most clients do this automatically.
-
-### 5.6b Use Managed Kafka
-
-```
-K=$(api "$API/projects/$P/managed-services" \
-  -d "{\"engine\":\"kafka\",\"name\":\"events\",\"region_id\":\"$REGION\",\"flavor_id\":\"eco-cpu-8c8g\",\"node_count\":3,\"allowed_cidr\":\"<your app's public IP>/32\"}" | jq -r .id)
-wait_for "$API/projects/$P/managed-services/$K" ready
-CR=$(api "$API/projects/$P/managed-services/$K/credentials")
-jq -r .ca_certificate <<<"$CR" > events-ca.pem
-kcat -L -b "$(jq -r .endpoint <<<"$CR")" -X security.protocol=SASL_SSL -X sasl.mechanisms=SCRAM-SHA-512 \
-  -X sasl.username="$(jq -r .username <<<"$CR")" -X sasl.password="$(jq -r .password <<<"$CR")" -X ssl.ca.location=events-ca.pem
-```
-
-Python (`confluent-kafka`): `{"bootstrap.servers": endpoint,
-"security.protocol": "SASL_SSL", "sasl.mechanisms": "SCRAM-SHA-512",
-"sasl.username": "app", "sasl.password": ..., "ssl.ca.location":
-"events-ca.pem"}`. Java: `ssl.truststore.type=PEM`,
-`ssl.truststore.location=events-ca.pem` and
-`sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule
-required username="app" password="...";`.
-
-### 5.7 Send transactional email
-
-```
-# One-time, by an organization owner or admin (a person in the console, or
-# their full key): add the domain and publish the records it returns. Every
-# project of the account can then send from it.
-D=$(api "$API/projects/$P/email/domains" -d '{"domain":"zapride.ca"}')
-jq -r '.records[] | "\(.type)\t\(.name)\t\(if .priority then "\(.priority) " else "" end)\(.value)"' <<<"$D"
-# … add them at the DNS provider, then wait for verified:
-wait_for "$API/projects/$P/email/domains/$(jq -r .id <<<"$D")" verified
-
-# Every send: the app needs only a send-email-only key (scope email_send).
-M=$(api "$API/projects/$P/email/messages" -d '{
-  "from":"no-reply@zapride.ca","from_name":"Zap Ride","to":["rider@example.com"],
-  "subject":"Your receipt","text":"Thanks for riding.","html":"<p>Thanks for riding.</p>"}')
-api "$API/projects/$P/email/messages/$(jq -r .id <<<"$M")" | jq '.recipients'
-```
-
-Treat a send as fire-and-forget. Check status later only if you need it, for
-example to flag an account whose address bounced.
-
-### 5.8 Build in CI, push to the registry, run on Kubernetes
-
-```
-# One-time: the registry and a push login for CI (store the password as a CI secret).
-REG=$(api "$API/projects/$P/registries" | jq -c '.items[] | select(.name=="shop")')
-[[ -n $REG ]] || REG=$(api "$API/projects/$P/registries" -d "{\"name\":\"shop\",\"region_id\":\"$REGION\"}")
-ENDPOINT=$(jq -r .endpoint <<<"$REG"); HOST=$(jq -r .host <<<"$REG")
-api "$API/projects/$P/registry-credentials" -d "{\"name\":\"ci\",\"region_id\":\"$REGION\",\"access\":\"push\"}"
-# -> {"username":"zcr-…","password":"zcrp_…",…}   (shown once)
-
-# Every CI run:
-echo "YOUR_REGISTRY_PASSWORD" | docker login "$HOST" -u "$REGISTRY_USERNAME" --password-stdin
-docker build -t "$ENDPOINT/api:$GIT_SHA" .
-docker push "$ENDPOINT/api:$GIT_SHA"
-kubectl --kubeconfig "$KCFG" set image deploy/api api="$ENDPOINT/api:$GIT_SHA"   # no imagePullSecret needed
-kubectl --kubeconfig "$KCFG" rollout status deploy/api
-```
-
-Tag images with the commit SHA rather than reusing `latest`: rollbacks are
-then `set image` to an older tag, and `kubectl` sees every deploy as a change.
-
----
-
 ## 6. Handling secrets
 
 | Secret | Where it lives | Guidance |
@@ -1391,7 +1048,7 @@ Add-Type -AssemblyName System.Security
   storage), public images, scanning or replication yet.
 - Kubernetes: no version upgrades after creation (node count and size
   change by rescale). Storage is node-local only.
-- OpenSearch: no automatic backups (take your own snapshots: 5.4) or
+- OpenSearch: no automatic backups (take your own snapshots) or
   Dashboards; its node count is fixed (its flavor can change).
 - PostgreSQL / Redis: no major version upgrades in place; Redis keeps its
   node count (its flavor can change). Redis has
@@ -1428,8 +1085,6 @@ GET    /api/v1/projects/{p}/activity?limit=
 GET    /api/v1/projects/{p}/members              POST, DELETE …/{userId} (user)
 GET    /api/v1/api-keys       POST, DELETE …/{id} (user)
 GET    /api/v1/organizations  (user)
-GET    /api/v1/public/catalog  GET /api/v1/public/uptime  GET /api/v1/public/openapi.json  (no sign-in)
-POST   /api/v1/public/investor-inquiries   GET /api/v1/public/investor-docs/{token}/{memo|deck}  (no sign-in; zapride.ca/investors)
 GET|PATCH /api/v1/organizations/{o}/billing   POST …/top-ups   POST …/payment-methods/setup   POST …/payment-methods/{id}/default   DELETE …/payment-methods/{id}   POST …/promo-codes   GET …/transactions   GET …/usage?month=   (user)
 GET    /api/v1/regions
 GET    /api/v1/regions/{r}/sizes
