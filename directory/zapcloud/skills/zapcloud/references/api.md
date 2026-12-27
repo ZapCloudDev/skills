@@ -1051,17 +1051,16 @@ wait_for() {
 # 1. SSH key (idempotent by name)
 SK=$(curl -sf "${H[@]}" "$API/projects/$P/ssh-keys" | jq -r '.items[] | select(.name=="deploy") | .id')
 [[ -n $SK ]] || SK=$(curl -sf "${H[@]}" "$API/projects/$P/ssh-keys" \
-  -d "$(jq -n --arg k "$(cat ~/.ssh/id_ed25519.pub)" '{name:"deploy", public_key:$k}')" | jq -r .id)
+  -d "$(jq -n --rawfile k deploy.pub '{name:"deploy", public_key:($k | rtrimstr("\n"))}')" | jq -r .id)   # deploy.pub: the user's PUBLIC key
 
-# 2. Server with Docker + your container started by cloud-init, on the newest Ubuntu the Region offers
+# 2. Server with nginx started by cloud-init, on the newest Ubuntu the Region offers
 IMG=$(curl -sf "${H[@]}" "$API/regions/$REGION/images" | jq -r '[.items[] | select(.os_family=="ubuntu") | .id] | max')
 USER_DATA=$(cat <<'EOF'
 #cloud-config
 package_update: true
-packages: [docker.io]
+packages: [nginx]
 runcmd:
-  - systemctl enable --now docker
-  - docker run -d --restart unless-stopped -p 80:8080 --name app ghcr.io/zapride/api:latest
+  - systemctl enable --now nginx
 EOF
 )
 S=$(curl -sf "${H[@]}" "$API/projects/$P/servers" -d "$(jq -n --arg r "$REGION" --arg sk "$SK" --arg ud "$USER_DATA" \
@@ -1075,9 +1074,8 @@ curl -sf "${H[@]}" "$API/projects/$P/firewall-rules" \
 curl -sf "${H[@]}" "$API/projects/$P/servers/$S" | jq -r .public_ip
 ```
 
-To update the app later, SSH in (`ssh ubuntu@<public_ip>`) and restart the
-container, or replace the server. ZapCloud has no "update the container" API
-for VMs.
+To change the server later, SSH in (`ssh ubuntu@<public_ip>`), or replace it.
+ZapCloud has no API that updates the software inside a VM.
 
 ### 5.2 Deploy containers to Managed Kubernetes
 
@@ -1228,9 +1226,8 @@ psql "$(jq -r .uri <<<"$CR")&sslrootcert=orders-ca.pem" -c 'select version()'
 ```
 
 The CA path goes inside the URI (`&sslrootcert=`), so the same command works
-in bash, zsh and PowerShell. No `psql` installed? Use Docker:
-`docker run --rm -v "$PWD:/w" -w /w postgres:18-alpine psql '<uri>&sslrootcert=orders-ca.pem' -c 'select 1'`
-(`${PWD}` in PowerShell).
+in bash, zsh and PowerShell. No `psql` installed? Any PostgreSQL client
+works, and so does the `psql` in the official `postgres` image.
 
 App config: `DATABASE_URL=<uri>` plus the CA file, e.g.
 `<uri>&sslrootcert=/run/secrets/orders-ca.pem` for libpq-based drivers,
@@ -1320,7 +1317,7 @@ curl -sf "${H[@]}" "$API/projects/$P/registry-credentials" -d "{\"name\":\"ci\",
 # -> {"username":"zcr-…","password":"zcrp_…",…}   (shown once)
 
 # Every CI run:
-echo "$REGISTRY_PASSWORD" | docker login "$HOST" -u "$REGISTRY_USERNAME" --password-stdin
+echo "YOUR_REGISTRY_PASSWORD" | docker login "$HOST" -u "$REGISTRY_USERNAME" --password-stdin
 docker build -t "$ENDPOINT/api:$GIT_SHA" .
 docker push "$ENDPOINT/api:$GIT_SHA"
 kubectl --kubeconfig "$KCFG" set image deploy/api api="$ENDPOINT/api:$GIT_SHA"   # no imagePullSecret needed

@@ -88,15 +88,46 @@ curl -sS -H @zc-header.txt https://zapcloud.dev/api/v1/regions    # Regions acce
      "with the key set as its guide\n  shows (https://zapcloud.dev/docs/terraform)"),
     ("Use `zc.py`'s `key[]=value`,\n  or a file (`@body.json`, `curl.exe --data-binary \"@body.json\"`).",
      "Use a file:\n  `curl.exe --data-binary \"@body.json\"`."),
+    ("No `psql` installed?\n    `docker run --rm -v \"$PWD:/w\" -w /w postgres:18-alpine psql ...` (in\n    PowerShell, `${PWD}`).",
+     "No `psql` installed? Any PostgreSQL client works, and so does the `psql`\n    in the official `postgres` image."),
+    ("Use `$env:NAME = \"value\"; command`.", "Set the\n  variable first, then run the command."),
 ]
 GUIDE = [
     ("ZAPCLOUD_API_KEY=zc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "ZAPCLOUD_API_KEY=YOUR_API_KEY"),
     ("curl -fsSL https://zapcloud.dev/install.sh | sh     # Windows: irm https://zapcloud.dev/install.ps1 | iex\n"
      "export ZAPCLOUD_API_KEY=zc_...                      # a project key, as everywhere\n",
      "# The guide above says how to install zap and how to give it a project key.\n"),
+    ("""  -d "$(jq -n --arg k "$(cat ~/.ssh/id_ed25519.pub)" '{name:"deploy", public_key:$k}')" | jq -r .id)
+
+# 2. Server with Docker + your container started by cloud-init, on the newest Ubuntu the Region offers
+""", """  -d "$(jq -n --rawfile k deploy.pub '{name:"deploy", public_key:($k | rtrimstr("\\n"))}')" | jq -r .id)   # deploy.pub: the user's PUBLIC key
+
+# 2. Server with nginx started by cloud-init, on the newest Ubuntu the Region offers
+"""),
+    ("""packages: [docker.io]
+runcmd:
+  - systemctl enable --now docker
+  - docker run -d --restart unless-stopped -p 80:8080 --name app ghcr.io/zapride/api:latest
+""", """packages: [nginx]
+runcmd:
+  - systemctl enable --now nginx
+"""),
+    ("""To update the app later, SSH in (`ssh ubuntu@<public_ip>`) and restart the
+container, or replace the server. ZapCloud has no "update the container" API
+for VMs.
+""", """To change the server later, SSH in (`ssh ubuntu@<public_ip>`), or replace it.
+ZapCloud has no API that updates the software inside a VM.
+"""),
+    ("""No `psql` installed? Use Docker:
+`docker run --rm -v "$PWD:/w" -w /w postgres:18-alpine psql '<uri>&sslrootcert=orders-ca.pem' -c 'select 1'`
+(`${PWD}` in PowerShell).
+""", """No `psql` installed? Any PostgreSQL client
+works, and so does the `psql` in the official `postgres` image.
+"""),
+    ('echo "$REGISTRY_PASSWORD" | docker login', 'echo "YOUR_REGISTRY_PASSWORD" | docker login'),
 ]
 # What the directory refuses, or warns about, in any text of this edition.
-BANNED = re.compile(r"\$\{?ZAPCLOUD_API_KEY|zc\.py|\|\s*(sh|bash|iex)\b|os\.environ|process\.env", re.I)
+BANNED = re.compile(r"\$\{?ZAPCLOUD_API_KEY|zc\.py|\|\s*(sh|bash|iex)\b|os\.environ|process\.env|docker run|\$env:|~/\.ssh|\$\{?[A-Z_]*(PASSWORD|TOKEN|SECRET)", re.I)
 
 
 def edit(text, pairs):

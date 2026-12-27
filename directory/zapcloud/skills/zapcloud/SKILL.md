@@ -207,9 +207,8 @@ use curl and jq.
   - For PostgreSQL, put the CA inside the URI:
     `psql '<uri>&sslrootcert=ca.pem' -c 'select 1'`. That form works in every
     shell, and `PGSSLROOTCERT=...` does not work in PowerShell.
-  - No `psql` installed?
-    `docker run --rm -v "$PWD:/w" -w /w postgres:18-alpine psql ...` (in
-    PowerShell, `${PWD}`).
+  - No `psql` installed? Any PostgreSQL client works, and so does the `psql`
+    in the official `postgres` image.
   - Set `allowed_cidr` to the callers' public IP addresses rather than
     `0.0.0.0/0`. For VMs without a public IPv4, allow their network with
     `allowed_network_id` (a private range in `allowed_cidr` never matches);
@@ -243,7 +242,8 @@ use curl and jq.
 
 ## Shell pitfalls on Windows
 
-- PowerShell has no `NAME=value command`. Use `$env:NAME = "value"; command`.
+- PowerShell has no `NAME=value command`. Set the
+  variable first, then run the command.
 - In Windows PowerShell 5.1, `curl` means `Invoke-WebRequest`. Call
   `curl.exe`.
 - PowerShell 5.1 strips double quotes inside arguments it passes to programs.
