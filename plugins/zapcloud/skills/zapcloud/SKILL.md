@@ -242,8 +242,9 @@ examples in `references/api.md` use curl and jq.
   it. An organization owner or admin adds the domain and publishes the four
   DNS records it returns; once it is `verified`, `POST email/messages`
   (with a send-email-only key, if that's all the code does). Hard bounces and
-  spam complaints are suppressed automatically. The daily limit is 5,000
-  recipients per 24 h unless support raised it (`GET email/quota`).
+  spam complaints are suppressed automatically. The daily limit is 100
+  recipients per 24 h until the organization's first payment, then 5,000, and
+  support can raise it (`GET email/quota`).
 
 ## Shell pitfalls on Windows
 
@@ -267,7 +268,8 @@ examples in `references/api.md` use curl and jq.
 | PostgreSQL / Redis / OpenSearch / Kafka | §4.9, recipes §5.4–5.6b |
 | Email | §4.10, recipe §5.7 |
 | Container registry, CI build and deploy | §4.11, recipe §5.8 |
-| Metrics of a VM, bucket, database or cluster | §4.12 |
+| Billing: balance, top-ups, usage (user only) | §4.12 |
+| Metrics of a VM, bucket, database or cluster | §4.13 |
 | Projects, members, API keys (user only) | §4.1 |
 | Where each secret belongs | §6 |
 | What to automate and what to leave to people | §7 |

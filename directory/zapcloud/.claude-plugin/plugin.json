@@ -2,7 +2,7 @@
   "name": "zapcloud",
   "displayName": "ZAP CLOUD",
   "description": "Create and manage servers, databases, Kubernetes, storage and email on ZAP CLOUD, a public cloud in Canada and Germany.",
-  "version": "1.28.4",
+  "version": "1.28.5",
   "author": {
     "name": "ZAP CLOUD",
     "email": "admin@zapcloud.dev",

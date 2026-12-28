@@ -1,56 +1,18 @@
 # ZapCloud API guide
 
-Everything a project needs to use ZapCloud programmatically: how to
-authenticate, which APIs exist and how they behave. It is the reference of the
-`zapcloud` skill and the only document you need.
-
-> This guide describes API version `v1`.
-
-**Contents:** [1 Configuration](#1-configuration) ·
-[2 Conventions and errors](#2-conventions-read-once-applies-everywhere) ·
-[3 First calls](#3-first-calls-sanity-check) ·
-[4 API reference](#4-api-reference) (4.1 identity · 4.2 catalog · 4.3 SSH keys ·
-4.4 servers · 4.5 volumes · 4.6 networking · 4.7 buckets · 4.8 Kubernetes ·
-4.9 managed data services · 4.10 email · 4.11 container registry · 4.12 billing · 4.13 metrics) ·
-[6 Secrets](#6-handling-secrets) ·
-[7 Automate vs. by hand](#7-what-to-automate-vs-do-by-hand) ·
-[8 Limits](#8-limits-and-not-yet-supported-v1) · [9 Quick reference](#9-quick-reference)
+How to authenticate, which APIs exist and how they behave. Sections 1, 2, 4, 8
+and 9; API version `v1`.
 
 ---
 
-## 1. Configuration
+## 1. The address and the key
 
-Put these in your project's `.env` (never commit real values):
-
-```dotenv
-# Base URL of ZapCloud: no trailing slash, no /api/v1.
-#   local dev (from the host):         http://localhost
-#   local dev (from a Docker container): http://host.docker.internal:8080
-#   production:                        https://zapcloud.dev
-ZAPCLOUD_URL=http://localhost
-
-# API key created in the ZapCloud console (Account → API keys). Starts with "zc_".
-ZAPCLOUD_API_KEY=YOUR_API_KEY
-
-# Optional. If empty, discover it with GET /api/v1/projects (a project-scoped
-# key sees exactly one project).
-ZAPCLOUD_PROJECT_ID=
-
-# Optional. Region slug (or id) to create resources in. If empty, use the
-# first item of GET /api/v1/regions.
-ZAPCLOUD_REGION=
-```
-
-**Local development is simulated.** The ZapCloud dev stack at
-`http://localhost` uses mock drivers. Every API call works and every status
-transition happens, but no real machine exists behind it:
-- IPs are fake (`203.0.113.x`).
-- The kubeconfig contains a mock token, so `kubectl` cannot connect.
-- Managed OpenSearch, PostgreSQL, Redis and Kafka endpoints do not answer (their
-  credentials and connection URIs are real-looking but point nowhere).
-
-Use the dev stack to build and test your integration logic. Test real
-deployments against production.
+- **Address:** `https://zapcloud.dev/api/v1`. Every path below starts there.
+- **Key:** made by a person in the console (Account → API keys). It starts with
+  `zc_`, and it goes only to that address.
+- `GET /me` says who the key belongs to. `GET /projects` lists the projects it
+  can use: a project-scoped key sees exactly one. `GET /regions` lists only the
+  Regions accepting new resources (`status: ACTIVE`).
 
 ---
 
@@ -58,7 +20,7 @@ deployments against production.
 
 | Topic | Rule |
 |---|---|
-| Base path | `${ZAPCLOUD_URL}/api/v1` |
+| Base path | `https://zapcloud.dev/api/v1` |
 | Auth | Header `Authorization: Bearer YOUR_API_KEY` on every request. No cookies, no CSRF token, no `Origin` header needed. |
 | Format | JSON in, JSON out. Send `Content-Type: application/json` on POST/PATCH. Requests are validated against the OpenAPI schema (`400` names the bad field); unknown fields are ignored. |
 | Field names | `snake_case`. Timestamps are RFC 3339 UTC strings. IDs are opaque strings (UUIDs): never parse them. |
@@ -123,21 +85,6 @@ because the first attempt may have succeeded.
 
 ---
 
-## 3. First calls (sanity check)
-
-```
-H="Authorization: Bearer YOUR_API_KEY"
-API="$ZAPCLOUD_URL/api/v1"
-
-curl -sH "$H" "$API/me"          # → {"auth_method":"api_key","email":"…",…}
-curl -sH "$H" "$API/projects"    # → {"items":[{"id":"<PROJECT_ID>","name":"…","role":"owner",…}]}
-curl -sH "$H" "$API/regions"     # → {"items":[{"id":"…","slug":"fsn1-de","display_name":"…","status":"ACTIVE"}]}
-```
-
-`GET /regions` lists only Regions accepting new resources (`status: ACTIVE`).
-
----
-
 ## 4. API reference
 
 All project resources live under `/api/v1/projects/{projectId}/…` (below
@@ -163,7 +110,7 @@ the console (section 7).
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/organizations` | **user**; the user's organizations (a personal one comes with the account) |
-| POST | `/projects` | **user**; `{"name": "zapride", "organization_id"?: "…"}` (2–64 characters; default the personal organization; its owners and admins only) → `201`, you are its owner |
+| POST | `/projects` | **user**; `{"name": "shop", "organization_id"?: "…"}` (2–64 characters; default the personal organization; its owners and admins only) → `201`, you are its owner |
 | PATCH | `/projects/{projectId}` | **user**, admin; `{"name": "…"}` |
 | DELETE | `/projects/{projectId}` | **user**, owner → `204`; `409` naming what is left while it still has servers, volumes, buckets, clusters, managed services, public IPv4 addresses or registries (the organization's email domains stay) |
 | GET | `/projects/{projectId}/members` | `{items: [{user_id, email, display_name, role, via, created_at}]}`; `via` is `user` or `team:<name>` |
@@ -210,10 +157,10 @@ not affect running servers.
 | POST | `…/servers/{serverId}/resize` | `{"size_id": "eco-cpu-8c8g"}` → `202`, `status: resizing` (with `resize_to_size_id`), the VM reboots once and keeps its disk, IPs and data, then `active` (or `stopped`). A size with a smaller disk is refused (disks never shrink), as is one over the project's limits, over the size's `max_per_org`, or without room in the Region (`409` says which). Not for nodes of a managed database or Kubernetes cluster: rescale those |
 | DELETE | `…/servers/{serverId}` | `202`; disappears from lists when gone |
 | GET | `…/servers/{serverId}/metrics?range=1h` | CPU, memory, disk, network from the hypervisor (see 4.13) |
-| POST | `…/servers/{serverId}/password` | sets a new random password for the image's login user, for the **console only** → `{username, password}`, shown once (ZapCloud keeps no copy; call again for a new one). SSH stays key-only. `409` while stopped, and for VMs created before 2026-11-13 or whose guest agent isn't answering yet (it installs on first boot; use `sudo passwd` over SSH there) |
+| POST | `…/servers/{serverId}/password` | sets a new random password for the image's login user, for the **console only** → `{username, password}`, shown once (ZapCloud keeps no copy; call again for a new one). SSH stays key-only. `409` while stopped, and for VMs created before 2026-11-13 or that are still in their first start |
 | POST | `…/servers/{serverId}/console` | browser console ticket → `{websocket_path, expires_at, protocol: "vnc"}`; open `wss://<host>` + `websocket_path` within a minute, in the same session (RFB for noVNC). Console-only: for automation use SSH. The server closes the WebSocket within about 25 s once the access that opened it ends (session signed out, API key revoked, permission removed) |
 | GET | `…/servers/{serverId}/console/ws?ticket=…` | the WebSocket itself (subprotocol `binary`, RFB 3.8), with the same credentials as the ticket's request; `409` for a stopped VM |
-| POST | `…/servers/{serverId}/snapshots` | `{"name": "before-upgrade"}` (optional; default `<server>-<UTC date and time>`) → `202` a `Snapshot`, `status: creating` for a few minutes, then `available`. An image of the VM's whole disk, taken while it runs (filesystems frozen for a moment through the guest agent) or stopped. One at a time per VM (`409`); 50 per project. Kept until you delete it, also after the VM is deleted; billed per GB stored (`snapshot-gb` on the price list) |
+| POST | `…/servers/{serverId}/snapshots` | `{"name": "before-upgrade"}` (optional; default `<server>-<UTC date and time>`) → `202` a `Snapshot`, `status: creating` for a few minutes, then `available`. An image of the VM's whole disk, taken while it runs (its filesystems pause for a moment) or stopped. One at a time per VM (`409`); 50 per project. Kept until you delete it, also after the VM is deleted; billed per GB stored (`snapshot-gb` on the price list) |
 | POST | `…/servers/{serverId}/restore` | `{"snapshot_id": "<id>"}` → `202`, `status: building`, then as it was (`active`, or `stopped`): the VM's disk is **replaced** by the snapshot's (everything since is lost); its name, size, addresses and firewall stay. The snapshot must be in the VM's project and Region, and its `min_disk_gb` fit the VM's disk |
 | PUT | `…/servers/{serverId}/backups` | `{"enabled": true}` → `200` the `Server` (`backups: true`): a backup every day (outside 03:00-04:30 and 07:45-11:30 UTC), the last 7 kept, for 20% of the size's price. `{"enabled": false}`, or deleting the VM: its backups are kept 7 more days (`expires_at`), billed per GB, then deleted |
 | GET | `…/snapshots?server_id=…&region_id=…` | the project's snapshots and backups (filters optional), newest first; also those of VMs since deleted |
@@ -236,7 +183,7 @@ Create body:
   "ssh_key_ids": ["<sshKeyId>"],      // optional
   "network_id": "<networkId>",        // optional; default = the project's "default" network (10.0.0.0/24), created on first use
   "assign_public_ip": true,           // optional, default true
-  "user_data": "#cloud-config\n…"     // optional cloud-init for the new VM
+  "user_data": "…"                    // optional cloud-init for the new VM
 }
 ```
 
@@ -265,9 +212,7 @@ deleted; `backup`: daily, rotated), `server_id`, `server_name` (the VM it was
 taken of; it may since be deleted), `region_id`, `image_id` (the catalog image
 that VM came from), `min_disk_gb`, `size_bytes` (as stored), `status`
 (`creating | available | error`), `status_message`, `created_at`, `expires_at`
-(when a kept backup goes). Snapshots stay in their Region. In `fsn1-de` (one
-server) they are kept on that server; in `bhs1-ca` on a storage server apart
-from the VMs. They are not the managed databases' backups (4.9): those have
+(when a kept backup goes). Snapshots stay in their Region. They are not the managed databases' backups (4.9): those have
 their own endpoints and price. A stopped VM is billed in full; to stop paying
 for one you keep, snapshot it and delete it, and make it again from the
 snapshot later.
@@ -275,13 +220,8 @@ snapshot later.
 - SSH login user = the image's default user: `ubuntu` on Ubuntu, `debian` on
   Debian, `rocky` on Rocky Linux, `alpine` on Alpine. The hostname is set to
   the server name.
-- Alpine has `doas`, not `sudo`, has no curl or bash at first, and runs OpenRC, not
-  systemd.
-- Your `user_data` runs *after* ZapCloud's own cloud-config (which sets the
-  hostname and SSH keys, and turns SSH password login off: `ssh_pwauth: false`,
-  which your own cloud-config can override). After both, ZapCloud's first-boot
-  script installs `qemu-guest-agent` (for Reset password); it needs the
-  distro's package mirror.
+- Your `user_data` runs *after* ZapCloud's own first-boot setup, which sets the
+  hostname and SSH keys and turns SSH password login off.
 - Servers whose `labels` contain `zapcloud_k8s_cluster` or
   `zapcloud_managed_instance` belong to a Kubernetes cluster / managed
   service. **Never delete or reboot them directly**; manage the parent
@@ -401,7 +341,7 @@ IPv4 for the lot, so the members need none.
 | Method | Path | Body / notes |
 |---|---|---|
 | GET | `…/buckets` | |
-| POST | `…/buckets` | `{"name": "zapride-uploads", "region_id": "fsn1-de"}` (3–42 chars, `[a-z0-9-]`) → `201` |
+| POST | `…/buckets` | `{"name": "shop-uploads", "region_id": "fsn1-de"}` (3–42 chars, `[a-z0-9-]`) → `201` |
 | POST | `…/buckets/{bucketId}/credentials` | → `{endpoint_url, access_key_id, secret_access_key}`: **secret shown once**; call again to mint another pair |
 | GET | `…/buckets/{bucketId}` | one bucket, with `tier_id`, `max_bytes`, `max_objects` (its tier's quota: writes beyond it fail) |
 | POST | `…/buckets/{bucketId}/tier` | `{"tier_id": "large"}` → the bucket, at once. `409` below what it already stores, over the project's bucket storage limit, or when the Region has no room for it (the error names the largest that fits). `POST …/buckets` takes `tier_id` too (default: `standard`, or the largest the Region has room for) |
@@ -412,9 +352,9 @@ IPv4 for the lot, so the members need none.
 | GET | `…/buckets/{bucketId}/metrics?range=1h` | size, objects, requests (see 4.13) |
 | DELETE | `…/buckets/{bucketId}` | `409` if not empty |
 
-S3 client settings:
+For an S3 client:
 - **Bucket name:** use the bucket's `backend_name` field (e.g.
-  `zc-59d284c0-zapride-uploads`), **not** `name`.
+  `zc-59d284c0-shop-uploads`), **not** `name`.
 - **Endpoint:** `endpoint_url`.
 - **Region:** `us-east-1`.
 - **Addressing:** path-style (`forcePathStyle: true` / `ForcePathStyle = true`).
@@ -433,7 +373,7 @@ S3 client settings:
 - **The console's file browser** (a bucket's **Files** tab) is built on the
   `objects`, `object` and `presigned-urls` calls above: folders, upload with
   progress (one PUT, so at most 5 GiB per file; use an S3 client's multipart
-  upload for bigger ones), new folder, details, download, delete. No rename
+  upload for bigger ones), new folder, details, delete. No rename
   or move.
 
 ### 4.8 Managed Kubernetes
@@ -471,11 +411,11 @@ Create body:
 - `created_at`.
 
 What you get:
-- **Distribution:** [k3s](https://k3s.io) on VMs running the newest Ubuntu
+- **Distribution:** k3s on VMs running the newest Ubuntu
   image the Region offers, in a private network. Only node 0 has a public IP; it is the host part of
   `api_endpoint`.
 - **Credentials:** the kubeconfig is **cluster-admin**. Treat it like a root
-  password (see §6).
+  password.
 - **Certificates are renewed automatically.** k3s's certificates last a
   year (its CAs 10 years). About 85 days before they expire, ZapCloud
   restarts k3s on each node, one at a time, server first, between 04:00 and
@@ -486,9 +426,9 @@ What you get:
 - **A kubeconfig stops working after its certificate's lifetime.** Its
   client certificate (`client-certificate-data`) is valid for a year from
   when the cluster issued it. After a renewal, `GET …/kubeconfig` returns a
-  renewed one; a copy downloaded earlier keeps working until its own expiry
+  renewed one; an older copy keeps working until its own expiry
   date and is then refused (`401 Unauthorized`). Fetch the kubeconfig again
-  instead of keeping a copy (§6).
+  instead of keeping a copy.
 - **Built in:** k3s's defaults.
   - **Traefik** ingress controller and **ServiceLB**: a `LoadBalancer`
     Service is exposed on the nodes' IPs, so publicly on node 0's IP.
@@ -496,7 +436,7 @@ What you get:
     disk. They are not replicated and are lost if that node is replaced.
 - **Images:** nodes pull from the project's ZapCloud container registry in
   the cluster's Region with no image pull secret (§4.11). Other registries
-  (GHCR, Docker Hub) need an `imagePullSecret` for private images.
+  need an `imagePullSecret` for private images.
 - **Not included:**
   - a cloud LoadBalancer or network-attached PersistentVolumes;
   - autoscaling, upgrades, or resizing after creation.
@@ -512,8 +452,8 @@ This API shows and manages them. It doesn't deploy new versions.
 | PATCH | `…/kubernetes-clusters/{clusterId}/apps/{appName}/secrets` | `{"set": {"NAME": "value"}, "unset": ["OLD"]}` → `202`. The app restarts with them; if it doesn't come up, both go back. Values can't be read back |
 | POST | `…/kubernetes-clusters/{clusterId}/apps/{appName}/domains` | `{"domain": "shop.example.com"}`. `ready: false` until its A record leads to `address`: change the DNS, then call it again. HTTPS follows within a minute |
 | DELETE | `…/kubernetes-clusters/{clusterId}/apps/{appName}/domains/{domain}` | the first address stays (`409`) |
-| POST | `…/kubernetes-clusters/{clusterId}/apps/{appName}/scale` | `{"process": "web", "count": 2, "max_count": 6, "memory": "512mb"}` → `202`. `max_count` (missing = none): more copies while they use over 0.7 of a vCPU each. The app's `zap.toml` isn't changed: the next deploy sets it back |
-| POST | `…/kubernetes-clusters/{clusterId}/apps/{appName}/rollback` | `{"version": 12}`, or `{}` for the version before → `202`: its image, settings and secrets |
+| POST | `…/kubernetes-clusters/{clusterId}/apps/{appName}/scale` | `{"process": "web", "count": 2, "max_count": 6, "memory": "512mb"}` → `202`. `max_count` (missing = none): more copies while they use over 0.7 of a vCPU each. The app's next deploy sets it back |
+| POST | `…/kubernetes-clusters/{clusterId}/apps/{appName}/rollback` | `{"version": 12}`, or `{}` for the version before → `202`: its image, options and secrets |
 | DELETE | `…/kubernetes-clusters/{clusterId}/apps/{appName}` | `204`; its versions, secrets and lasting files too. The cluster and databases stay, and are billed |
 
 `409 failed_precondition` also means: another release runs, or the cluster
@@ -531,9 +471,9 @@ One API for all three; `engine` picks which.
 | GET | `…/managed-services/{instanceId}` | poll until `ready` |
 | PATCH | `…/managed-services/{instanceId}` | `{"replication_durability": "async" \| "preferred" \| "required"}`, PostgreSQL with standbys, `ready` only → `200`, `replication_state: applying` until applied (about a minute; no restart). PostgreSQL: `{"maintenance_window": {"day_of_week": 0-6, "start_hour": 0-23}}` (UTC, 0 = Sunday) or `{"maintenance_window": {"reset": true}}`. Who may reach it, any engine, `ready` only: `{"allowed_cidr": "203.0.113.0/24", "allowed_network_id": "<network id>"}` (either or both; `""` clears one, one must stay set; `409` during a rescale). Takes effect within seconds: the new rules are added before the old ones go |
 | POST | `…/managed-services/{instanceId}/upgrade` | PostgreSQL: `{"targets": {"pgbouncer": "1.26.1"}}` (versions from `components[].available`) schedules an upgrade for the maintenance window; `{"now": true}` starts the scheduled one now → `202`; `409` while one runs or when not `ready` |
-| POST | `…/managed-services/{instanceId}/rescale` | `{"flavor_id"?: "eco-cpu-8c8g", "node_count"?: 3, "shards"?: 5, "accept_no_backup"?: false}` (each omitted = unchanged; `shards` only for Redis Cluster Mode, whose `node_count` follows) → `202`; watch `rescale.state` (`running` → `done` / `failed`, with `detail`, `steps`, `switchovers`, `from_`/`to_flavor_id`, `from_`/`to_node_count`); `flavor_id` and `node_count` change when done. Nodes are resized in place one at a time: PostgreSQL after a fresh base backup, standbys first, a switchover, the old primary (a few seconds of failed writes; reconnect and retry); Redis primary last (a Sentinel failover); OpenSearch one node at a time. Memory and connection settings follow the new size. Only PostgreSQL changes its node count (1 ↔ 3, `node_count_rescalable`); Redis Cluster Mode changes `shards` instead (new shards' nodes join and hash slots move to them; fewer: the last shards' slots move away first, then their nodes go; no key is lost; `from_`/`to_shards` in `rescale`); both with a flavor at once is fine. `400`: an unknown flavor or a node count the engine doesn't run. `409`: less storage per node (disks never shrink), another storage type, another node count for Redis/OpenSearch, over limits or the Region's room, an upgrade pending, or Redis/OpenSearch without `accept_no_backup` (they have no backups) |
+| POST | `…/managed-services/{instanceId}/rescale` | `{"flavor_id"?: "eco-cpu-8c8g", "node_count"?: 3, "shards"?: 5, "accept_no_backup"?: false}` (each omitted = unchanged; `shards` only for Redis Cluster Mode, whose `node_count` follows) → `202`; watch `rescale.state` (`running` → `done` / `failed`, with `detail`, `steps`, `switchovers`, `from_`/`to_flavor_id`, `from_`/`to_node_count`); `flavor_id` and `node_count` change when done. Nodes are resized in place one at a time: PostgreSQL after a fresh base backup, standbys first, a switchover, the old primary (a few seconds of failed writes; reconnect and retry); Redis primary last (a Sentinel failover); OpenSearch one node at a time. Memory and connection limits follow the new size. Only PostgreSQL changes its node count (1 ↔ 3, `node_count_rescalable`); Redis Cluster Mode changes `shards` instead (new shards' nodes join and hash slots move to them; fewer: the last shards' slots move away first, then their nodes go; no key is lost; `from_`/`to_shards` in `rescale`); both with a flavor at once is fine. `400`: an unknown flavor or a node count the engine doesn't run. `409`: less storage per node (disks never shrink), another storage type, another node count for Redis/OpenSearch, over limits or the Region's room, an upgrade pending, or Redis/OpenSearch without `accept_no_backup` (they have no backups) |
 | GET | `…/managed-services/{instanceId}/credentials` | `{endpoint, username, password, ca_certificate, database?, uri, read_only_uri?, pooler_uri?}`; `409` until `ready` |
-| PUT | `…/managed-services/{instanceId}/snapshot-credentials` | OpenSearch: `{"access_key_id": "GK…", "secret_access_key": "…"}` (a key of your bucket in the same Region, `POST …/buckets/{bucketId}/credentials`) → `202` `SnapshotCredentials{configured, access_key_id, endpoint_url, region, client, status, nodes_applied, nodes_total, message?, updated_at}`. Every node's keystore gets them as the repository-s3 client `default`, already pointed at `endpoint_url` (path-style); each node applies them within about a minute, no restart: `status` `pending` → `applied` (`failed` with `message`). Setting again replaces them. `409`: not OpenSearch, being deleted, or the Region has no object storage. Clusters created before 2026-11-29 have no agent for this: `pending` stays, with a `message` (create a new one). Snapshots: 5.4 |
+| PUT | `…/managed-services/{instanceId}/snapshot-credentials` | OpenSearch: `{"access_key_id": "GK…", "secret_access_key": "…"}` (a key of your bucket in the same Region, `POST …/buckets/{bucketId}/credentials`) → `202` `SnapshotCredentials{configured, access_key_id, endpoint_url, region, client, status, nodes_applied, nodes_total, message?, updated_at}`. Every node's keystore gets them as the repository-s3 client `default`, already pointed at `endpoint_url` (path-style); each node applies them within about a minute, no restart: `status` `pending` → `applied` (`failed` with `message`). Setting again replaces them. `409`: not OpenSearch, being deleted, or the Region has no object storage. Clusters created before 2026-11-29 can't do this: `pending` stays, with a `message` (create a new one) |
 | GET | `…/managed-services/{instanceId}/snapshot-credentials` | the same, never the secret; `status: none` when not set |
 | DELETE | `…/managed-services/{instanceId}/snapshot-credentials` | `202`: every node drops them (`pending` → `none`) |
 | GET | `…/managed-services/{instanceId}/metrics?range=1h` | per engine, see 4.13 |
@@ -606,8 +546,8 @@ use the endpoint, and the firewall checks the address they come from:
 | The user may | create, change, read, write and delete topics; use consumer groups and transactions. Not: broker configuration, users, ACLs |
 | Topics | made by the first write (3 partitions) or by your tools; kept 7 days unless you set `retention.ms` / `retention.bytes` on the topic |
 
-- **Clients:** any that speaks SCRAM. Those built on librdkafka (Python
-  `confluent-kafka`, .NET, `kcat`) need version 2.6.1 or later (older ones
+- **Clients:** any that speaks SCRAM. Those built on librdkafka need
+  version 2.6.1 or later (older ones
   are refused as if the password were wrong).
 - **Produce with `acks=all` and retries** (most clients' defaults): then a
   broker restart or loss refuses no write. A write can wait meanwhile (32 s at
@@ -625,11 +565,10 @@ use the endpoint, and the firewall checks the address they come from:
 
 - **Always verify TLS** with `ca_certificate` (a PEM string, the instance's
   own CA; the endpoint IP is in the certificate). Don't disable verification.
-  - OpenSearch: pass it as the CA bundle (`curl --cacert`).
+  - OpenSearch: pass it as the CA bundle.
   - PostgreSQL: `uri` already has `sslmode=verify-full`; point
-    `sslrootcert` / `PGSSLROOTCERT` (or your driver's root-CA option) at it.
-  - Redis: pass it as the CA (`redis-cli --tls --cacert`, `ssl_ca_certs`,
-    `tls: { ca }`, …).
+    `sslrootcert` (or your driver's root-CA option) at it.
+  - Redis: pass it as the CA of the TLS connection.
 - **`uri`** is the endpoint with the username and password (and, for
   PostgreSQL, the database and `sslmode=verify-full`) filled in. Treat it as
   a secret.
@@ -687,15 +626,14 @@ use the endpoint, and the firewall checks the address they come from:
   `isn`, `lo`, `ltree`, `pg_trgm`, `pgcrypto`,
   `seg`, `tablefunc`, `tcn`, `tsm_system_rows`, `tsm_system_time`, `unaccent` and `uuid-ossp`.
   Others are refused (`permission denied to create extension`). A dump that
-  uses them restores as `zcadmin` with `pg_restore --no-owner --no-acl`.
+  uses them restores as `zcadmin`, without its owners and access lists.
   pgvector and PostGIS: databases created or restored since 2026-12-21; for an
   older one, restore it into a new database, or ask support. PostGIS's GDAL
   drivers are off: no `ST_AsTIFF`, `ST_AsPNG` or `ST_FromGDALRaster`.
 - **Redis Cluster Mode** (`"mode": "cluster"`): for large caches. The 16,384
   hash slots are spread over `shards` primaries; `usable_ram_mb` on the
   instance is all of them together. Use a **cluster-aware client** (redis-py
-  `RedisCluster`, ioredis `Cluster`, go-redis `ClusterClient`, Lettuce,
-  `redis-cli -c`) with TLS and the instance CA, seeded with `endpoint`
+  `RedisCluster`, ioredis `Cluster`, go-redis `ClusterClient`, Lettuce) with TLS and the instance CA, seeded with `endpoint`
   (`:6379`): it is redirected (MOVED/ASK) to `<ip>:7000` … `<ip>:7000+n-1`,
   one port per node on the same address. Multi-key commands need their keys in
   one slot (hash tags `{user42}:a`, `{user42}:b`); `SELECT` other than 0 does
@@ -724,8 +662,7 @@ use the endpoint, and the firewall checks the address they come from:
 
 - **`components`** on a managed service: what runs, as last reported
   (`[{name: "cloudnative-pg", version: "1.30.1"}, …]`; PostgreSQL also
-  `postgresql`, `k3s`, `barman-cloud-plugin`, `cert-manager`, `pgbouncer`,
-  `zc-pg-agent`). PostgreSQL adds `available` (newer releases ZapCloud has
+  `postgresql`, `k3s`, `barman-cloud-plugin`, `cert-manager`, `pgbouncer`). PostgreSQL adds `available` (newer releases ZapCloud has
   pinned and allows with the rest, newest last) and, while one is pending or
   running, `upgrading_to`.
 - **PostgreSQL upgrades** (minor versions and the components around it):
@@ -757,7 +694,7 @@ use the endpoint, and the firewall checks the address they come from:
 
 ### 4.10 Email (transactional, SES-style)
 
-Send mail from your own domain (e.g. `no-reply@zapride.ca`, receipts,
+Send mail from your own domain (e.g. `no-reply@example.com`, receipts,
 password resets). ZapCloud DKIM-signs it, aligns SPF and DMARC, retries
 deferrals, and handles bounces and spam complaints for you.
 
@@ -803,22 +740,22 @@ Send body:
 
 ```json
 {
-  "from": "no-reply@zapride.ca",          // required, at a verified domain of the organization
-  "from_name": "Zap Ride",                // optional display name
-  "to": ["rider@example.com"],            // required, 1–50 addresses in to+cc+bcc
+  "from": "no-reply@example.com",          // required, at a verified domain of the organization
+  "from_name": "Shop",                // optional display name
+  "to": ["customer@example.com"],            // required, 1–50 addresses in to+cc+bcc
   "cc": [], "bcc": [],                    // optional
-  "reply_to": "support@zapride.ca",       // optional
+  "reply_to": "support@example.com",       // optional
   "subject": "Your receipt",              // required
-  "text": "Thanks for riding…",           // text and/or html is required
-  "html": "<p>Thanks for riding…</p>"
+  "text": "Thanks for your order…",           // text and/or html is required
+  "html": "<p>Thanks for your order…</p>"
 }
 ```
 
 Response (`202`):
 
 ```json
-{"id":"…","from":"no-reply@zapride.ca","subject":"Your receipt","created_at":"…",
- "recipients":[{"email":"rider@example.com","status":"queued"}]}
+{"id":"…","from":"no-reply@example.com","subject":"Your receipt","created_at":"…",
+ "recipients":[{"email":"customer@example.com","status":"queued"}]}
 ```
 
 - **Recipient status:** `queued` → `delivered`, or `deferred` (retrying,
@@ -844,7 +781,7 @@ Response (`202`):
 
 ### 4.11 Container registry
 
-Private Docker/OCI images, one registry host per Region:
+Private container (OCI) images, one registry host per Region:
 `cr.<region>.zapcloud.dev` (e.g. `cr.fsn1-de.zapcloud.dev`). A **registry** is a
 namespace on it, and images are `<host>/<registry>/<image>:<tag>`.
 
@@ -861,13 +798,11 @@ namespace on it, and images are `<host>/<registry>/<image>:<tag>`.
 | DELETE | `…/registry-credentials/{credentialId}` | revoke |
 
 A project's images may take 5 GB in all until its organization's first payment
-and 100 GB after it. Over that, a push is refused with the reason (`docker`
-prints it after `denied:`); pulls always work. Delete images you don't need, or
+and 100 GB after it. Over that, a push is refused with the reason; pulls always work. Delete images you don't need, or
 ask support for more.
 
-Logging in (`docker`, `podman`, `buildah`, `crane`, containerd all work):
-- **With an API key:** any username, the key as the password:
-  `echo "YOUR_API_KEY" | docker login cr.fsn1-de.zapcloud.dev -u zapcloud --password-stdin`.
+Logging in, with any container client:
+- **With an API key:** any username, the key as the password.
   Pull needs the key's user to be a **viewer** of the project, push an **editor**.
 - **With a registry credential** (for machines): its `username` and
   `password`. `pull` credentials can only pull; `push` ones pull and push.
@@ -924,7 +859,7 @@ How money works:
   available balance to cover `min_balance_days` (7) of everything running
   plus the new resource, plus a hold for a managed database's backups kept
   7 days after its deletion. Otherwise **409** `"prepaid balance too low:
-  this needs $X USD available …"`: top up, then retry. Discounts lower it.
+  this needs … USD available"`: top up, then retry. Discounts lower it.
 - **Auto-Pay**: the default card is charged on the 1st for last month, and at
   once when unpaid usage reaches `autopay_threshold_cents` ($1,000); credit
   (top-ups, bonuses) is used first. A refused card is retried after 1, 3 and
@@ -979,66 +914,13 @@ opened the ticket. Send-email-only keys can't use these endpoints.
 | POST | `/support/tickets/{ticketId}/close` | closes it (`closed_by: customer`); support can close it too, and a ticket waiting on you for 7 days closes itself (a reminder comes on day 5) |
 | POST | `/support/tickets/{ticketId}/reopen` | back to `open` |
 | POST | `/support/uploads?filename=&content_type=` | the file is the raw body (`Content-Type: application/octet-stream`, at most **10 MB**) → 201 `{id, filename, content_type, size_bytes}`. Put the id in `attachment_ids` of the ticket or reply within a day; one message uses a file once |
-| GET | `/support/tickets/{ticketId}/attachments/{attachmentId}` | the file, as a download (`Content-Disposition: attachment`) |
+| GET | `/support/tickets/{ticketId}/attachments/{attachmentId}` | the file itself |
 
 When to open one: a platform-side failure you can't fix (a create that ends
 `failed` with a message that isn't about your input, a Region-wide outage),
 a limit you need raised, billing questions. Put the `request_id` (`zc-…`) of
 a failed call in the body. Don't open tickets for errors your request
 caused (4xx with a clear message): fix the request.
-
-## 6. Handling secrets
-
-| Secret | Where it lives | Guidance |
-|---|---|---|
-| `ZAPCLOUD_API_KEY` | `.env` / your secret store | The root secret. Everything else can be re-fetched with it. Use a project-scoped key from a user with the **editor** role, so it can't delete the project. A service that only sends mail gets its own `email_send` key instead. Rotate by creating a new key, deploying it, then revoking the old one. |
-| Kubeconfig | **Don't persist it** (preferred) | Fetch it at deploy time (`GET …/kubeconfig`), keep it in memory or a `0600` temp file, delete it afterwards. It's always re-fetchable, so a cached copy only adds risk. |
-| Kubeconfig (if you must cache) | Encrypted at rest | On Windows use DPAPI. On Linux/containers use your platform's secret store or ASP.NET Data Protection; DPAPI doesn't exist there. If the cached copy stops authenticating, fetch it again. |
-| Bucket secret key | Your secret store | Shown once. If lost, mint a new pair (`POST …/credentials`). |
-| Managed-service password, `uri` + CA (OpenSearch, PostgreSQL, Redis, Kafka) | Your secret store, or fetch at startup | Re-fetchable at any time with the API key. |
-
-DPAPI example (.NET, Windows only):
-
-```csharp
-using System.Security.Cryptography;
-using System.Text;
-
-static readonly byte[] Entropy = Encoding.UTF8.GetBytes("zapcloud-kubeconfig-v1");
-
-// store
-byte[] blob = ProtectedData.Protect(Encoding.UTF8.GetBytes(kubeconfigYaml), Entropy,
-                                    DataProtectionScope.CurrentUser); // LocalMachine for a service account shared by processes
-File.WriteAllBytes(path, blob);
-
-// load
-string yaml = Encoding.UTF8.GetString(
-    ProtectedData.Unprotect(File.ReadAllBytes(path), Entropy, DataProtectionScope.CurrentUser));
-```
-
-PowerShell equivalent:
-
-```powershell
-Add-Type -AssemblyName System.Security
-[Security.Cryptography.ProtectedData]::Protect($bytes, $null, 'CurrentUser')
-```
-
----
-
-## 7. What to automate vs. do by hand
-
-| Task | Recommendation |
-|---|---|
-| Create project, invite people, create the API key | **By hand** in the console (one-time; the key is shown once). |
-| Create long-lived infrastructure (Kubernetes cluster, managed OpenSearch/PostgreSQL/Redis/Kafka, buckets, floating IPs) | **By hand, or a one-off "provision" script a human runs.** It costs money and takes minutes. Don't create it on app startup or on every CI run. If you script it, use *find by name, create if missing* so re-runs are safe. |
-| Deploy/update containers (`kubectl apply`) | **Automate** (CI/CD), fetching the kubeconfig on each run. |
-| Create/delete short-lived VMs (jobs, test environments) | **Automate** freely. Always delete what you create, e.g. in a `finally` block. |
-| Firewall rules, DNS records, TLS setup (cert-manager / Cloudflare) | **By hand**, once per environment. A rule without `server_id` affects every server in the Region. |
-| Email sending domain + its DNS records | **By hand**, once per domain. |
-| Sending email | **Automate** (it's an API call per message). |
-| Delete clusters, managed services, buckets | **By hand only.** Deletion is irreversible and has no undo or snapshot. |
-| Rotate the API key | By hand, on a schedule. |
-
----
 
 ## 8. Limits and not-yet-supported (v1)
 
@@ -1057,13 +939,13 @@ Add-Type -AssemblyName System.Security
 - Managed databases: metrics only, no alerts to you yet. Databases created
   before a feature existed don't get it: before 2026-11-12 no load-balanced
   endpoint, backups, 5433 or 6432; before 2026-11-13 no disk usage or
-  versions in their metrics and Settings.
+  versions in their metrics.
 - A server's own rules don't replace those of a load balancer it is behind.
 - Object storage: HTTPS where the Region has a TLS name
   (`https://s3.fsn1-de.zapcloud.dev`, path-style), else plain HTTP; use the
   bucket's `endpoint_url`. Presigned uploads are one PUT (5 GiB at most).
-- No quotas API. One public IPv4 per server, and few per Region (`fsn1-de`
-  has 4 in all): a full pool answers `429`. Snapshots are whole-disk images
+- No quotas API. One public IPv4 per server; when a Region has none free, the
+  answer is `429`. Snapshots are whole-disk images
   (not incremental), 50 per project; no snapshots of volumes.
 - VM console: VNC only (no text console yet), a US keyboard layout for Paste
   text; VMs created before 2026-11-13 can't use Reset password.

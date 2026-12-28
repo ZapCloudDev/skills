@@ -7,7 +7,7 @@ OpenSearch and Kafka, S3-compatible buckets, private networks and firewalls. It
 can also send transactional email.
 
 It is made by ZAP CLOUD. It contains instructions only: no programs, no
-servers, and nothing that is downloaded later.
+servers and no commands.
 
 ## What you need
 

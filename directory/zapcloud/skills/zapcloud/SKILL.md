@@ -1,6 +1,6 @@
 ---
 name: zapcloud
-description: Work with ZapCloud (zapcloud.dev), a public cloud with VMs, Managed Kubernetes (k3s), managed PostgreSQL, Redis, OpenSearch and Kafka, S3-compatible buckets, a private container registry, floating IPs, firewalls and transactional email, through its REST API. Use this skill whenever a task touches ZapCloud - creating, listing, connecting to or deleting any of those resources; writing scripts, CI jobs or app code that provision on ZapCloud, push images to its registry (cr.<region>.zapcloud.dev), or connect to its databases, buckets, clusters or email API; SSH, kubectl or psql access to something running there; or making sense of a ZapCloud API error or request_id - even when the user only says "our cloud", "zapcloud", "zapcloud.dev", or has a zc_ API key.
+description: Work with ZapCloud (zapcloud.dev), a public cloud with VMs, Managed Kubernetes (k3s), managed PostgreSQL, Redis, OpenSearch and Kafka, S3-compatible buckets, a private container registry, floating IPs, firewalls and transactional email, through its REST API. Use this skill whenever a task touches ZapCloud - creating, listing, connecting to or deleting any of those resources; writing code that provisions on ZapCloud, pushes images to its registry (cr.<region>.zapcloud.dev), or connects to its databases, buckets, clusters or email API; logging in to something running there; or making sense of a ZapCloud API error or request_id - even when the user only says "our cloud", "zapcloud", "zapcloud.dev", or has a zc_ API key.
 ---
 
 # ZapCloud
@@ -36,52 +36,46 @@ A person creates the key in the console. Ask for the least the task needs:
   email domains): a **project-scoped** key (Account → API keys, pick the
   project), from a user with the **editor** role.
 
-Ask the user for the key. Don't search their files or their environment for it,
-and never guess or create one yourself.
+Ask the user for the key. Don't search their files for it, and never guess or
+create one yourself.
 
-Keep the key out of anything that lasts: no commits, logs, chat replies or
-command lines that end up in shell history.
+Keep the key out of anything that lasts: no commits, logs or chat
+replies. Never show it or save it with a request.
 
-Check the key works before doing anything else (the header file is explained
-below):
-
-```
-curl -sS -H @zc-header.txt https://zapcloud.dev/api/v1/me         # who the key belongs to
-curl -sS -H @zc-header.txt https://zapcloud.dev/api/v1/projects   # a project-scoped key sees exactly one
-curl -sS -H @zc-header.txt https://zapcloud.dev/api/v1/regions    # Regions accepting new resources (403 for a send-email-only key: expected)
-```
+Check the key works before doing anything else: `GET /me` says who it belongs
+to, `GET /projects` lists its projects (a project-scoped key sees exactly one),
+and `GET /regions` the Regions accepting new resources (`403` for a
+send-email-only key: expected).
 
 With a send-email-only key, also check `GET projects/<project>/email/quota`
 (the account's daily limit). It can't list domains (`403`): to check the from
 domain, send one test message to yourself.
 
-## Calling the API with curl
+## Calling the API
 
-Keep the key out of your commands: write it to a file only the user can read
-(`chmod 600`), named `zc-header.txt` here, with this one line in it:
+Every call is an HTTPS request to `https://zapcloud.dev/api/v1` with the header
+`Authorization: Bearer YOUR_API_KEY`. Bodies are JSON, with the header
+`Content-Type: application/json`. For a server in the project `<p>`:
 
+| To | Request |
+|---|---|
+| list, then find by name | `GET /projects/<p>/servers` |
+| create | `POST /projects/<p>/servers` |
+| follow it until `active` | `GET /projects/<p>/servers/<id>` |
+| delete, then follow it until `404` | `DELETE /projects/<p>/servers/<id>` |
+
+The body of the create call, for example:
+
+```json
+{
+  "name": "web-1",
+  "region_id": "fsn1-de",
+  "size_id": "eco-cpu-2c2g",
+  "image_id": "ubuntu-26.04",
+  "ssh_key_ids": ["<key-id>"],
+  "assign_public_ip": false
+}
 ```
-Authorization: Bearer YOUR_API_KEY
-```
-
-curl reads the header from there. Never commit the file, and delete it when the
-task is done:
-
-```
-API=https://zapcloud.dev/api/v1
-
-curl -sS -H @zc-header.txt "$API/projects/<p>/servers"                  # list, then find by name
-curl -sS -H @zc-header.txt -H 'Content-Type: application/json' \
-  -X POST "$API/projects/<p>/servers" --data-binary @server.json        # create
-curl -sS -H @zc-header.txt "$API/projects/<p>/servers/<id>"             # poll until "active"
-curl -sS -H @zc-header.txt -X DELETE "$API/projects/<p>/servers/<id>"   # then poll until 404
-```
-
-`server.json` holds the fields, for example `{"name": "web-1", "region_id":
-"fsn1-de", "size_id": "eco-cpu-2c2g", "image_id": "ubuntu-26.04", "ssh_key_ids":
-["<key-id>"], "assign_public_ip": false}`. A file works the same in every shell.
-Add `-w '%{http_code}'` to see the status. The examples in `references/api.md`
-use curl and jq.
 
 ## Rules that keep you out of trouble
 
@@ -135,14 +129,13 @@ use curl and jq.
    reboot the parent resource, never those servers directly.
 
 6. **Some secrets are shown only once.** Save them the moment you receive
-   them, to a `0600` file or the user's secret store, and tell the user where
-   they are. They are:
+   them, where the user keeps their secrets, and tell the user where they are. They are:
    - a generated SSH private key: `POST ssh-keys` with `"generate": true`
      returns `private_key`;
    - a bucket's secret key;
    - an API key.
 
-   Kubeconfigs and managed-database credentials can be fetched again at any
+   The logins of clusters and managed databases can be fetched again at any
    time. Fetch them when you need them, and don't leave copies lying around.
 
 7. **Read errors properly.** Every error looks like
@@ -162,18 +155,16 @@ use curl and jq.
 
 ## Connecting to what you created
 
-- **SSH into a VM.** Log in as the image's `default_user` (`ubuntu`,
-  `debian`, `rocky`, `alpine`), which `regions/<r>/images` returns:
-  `ssh -i <key> ubuntu@<public_ip>`. Alpine has `doas`, not `sudo`.
-  - Every VM also gets a free public IPv6 address (the server's `ipv6`; live
-    and on by default in fsn1-de and bhs1-ca). Inbound IPv6 is closed until a
-    firewall rule allows it: add tcp 22 from `::/0`, then `ssh ubuntu@<ipv6>`,
-    even for a VM without a public IPv4.
-  - Without either, a VM is reachable only from its private network. Jump
-    through one that has a public IP:
-    `ssh -J ubuntu@<public_ip> ubuntu@<private_ip>`.
+- **Logging in to a VM.** Over SSH, with the user's own key, as the image's
+  `default_user` (`ubuntu`, `debian`, `rocky`, `alpine`), which
+  `regions/<r>/images` returns, at the server's `public_ip`.
+  - Every VM also gets a free public IPv6 address (the server's `ipv6`; on by
+    default). Inbound IPv6 is closed until a firewall rule allows it: add TCP 22
+    from `::/0`, also for a VM without a public IPv4.
+  - Without either, a VM is reachable only from its private network: go through
+    a VM of that network that has a public IP.
   - When a floating IP moves to another VM, SSH warns that the host
-    identification changed. That's expected. Run `ssh-keygen -R <ip>`.
+    identification changed. That's expected.
   - A server holds one floating IP at a time.
 - **The VM's console** (the console's Console tab, a browser VNC screen) is
   for people, e.g. when SSH is broken: `POST servers/<id>/password` sets a
@@ -185,20 +176,16 @@ use curl and jq.
   the same direction, protocol and ports there. Inbound traffic is denied
   except SSH (22) and ICMP, so add a rule for each port you serve. Outbound
   traffic is open.
-- **Kubernetes.** `GET kubernetes-clusters/<id>/kubeconfig` gives a
-  cluster-admin kubeconfig. Write it to a `0600` temp file, use it with
-  `kubectl --kubeconfig`, then delete it.
+- **Kubernetes.** The cluster's access call (§4.8) gives cluster-admin rights. Treat it like a root password and don't keep a copy: it can be fetched
+  again.
   - Ingress is k3s's Traefik on node 0's public IP, which is the host in
     `api_endpoint`.
   - Storage is `local-path`, a single node's disk, so keep important state in
     a managed database or a bucket instead.
-- **Managed PostgreSQL, Redis, OpenSearch and Kafka.** Get the details from
-  `GET managed-services/<id>/credentials`: endpoint, username, password,
-  `uri` and `ca_certificate`.
-  - Always verify TLS against that CA.
-  - For PostgreSQL, put the CA inside the URI:
-    `psql '<uri>&sslrootcert=ca.pem' -c 'select 1'`. That form works in every
-    shell, and `PGSSLROOTCERT=...` does not work in PowerShell.
+- **Managed PostgreSQL, Redis, OpenSearch and Kafka.** The endpoint, username,
+  password, `uri` and `ca_certificate` come from the instance's own call (§4.9).
+  - Always verify TLS against that CA. For PostgreSQL, add `sslrootcert` with
+    the CA file to the `uri`.
   - Any PostgreSQL client works.
   - Set `allowed_cidr` to the callers' public IP addresses rather than
     `0.0.0.0/0`. For VMs without a public IPv4, allow their network with
@@ -228,17 +215,9 @@ use curl and jq.
   it. An organization owner or admin adds the domain and publishes the four
   DNS records it returns; once it is `verified`, `POST email/messages`
   (with a send-email-only key, if that's all the code does). Hard bounces and
-  spam complaints are suppressed automatically. The daily limit is 5,000
-  recipients per 24 h unless support raised it (`GET email/quota`).
-
-## Shell pitfalls on Windows
-
-- PowerShell has no `NAME=value command`. Set the
-  variable first, then run the command.
-- In Windows PowerShell 5.1, `curl` is a different command. Call `curl.exe`.
-- PowerShell 5.1 strips double quotes inside arguments it passes to programs.
-  So JSON on the command line arrives broken. Use a file:
-  `curl.exe --data-binary "@body.json"`.
+  spam complaints are suppressed automatically. The daily limit is 100
+  recipients per 24 h until the organization's first payment, then 5,000, and
+  support can raise it (`GET email/quota`).
 
 ## Where to look in `references/api.md`
 
@@ -252,9 +231,8 @@ use curl and jq.
 | Kubernetes | §4.8 |
 | PostgreSQL / Redis / OpenSearch / Kafka | §4.9 |
 | Email | §4.10 |
-| Container registry, CI build and deploy | §4.11 |
-| Metrics of a VM, bucket, database or cluster | §4.12 |
+| Container registry | §4.11 |
+| Billing: balance, top-ups, usage (user only) | §4.12 |
+| Metrics of a VM, bucket, database or cluster | §4.13 |
 | Projects, members, API keys (user only) | §4.1 |
-| Where each secret belongs | §6 |
-| What to automate and what to leave to people | §7 |
 | What isn't supported yet | §8 |
